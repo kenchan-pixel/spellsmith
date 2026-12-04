@@ -1,0 +1,61 @@
+/**
+ * Builds the in-memory Set of valid 3-9 letter English words and root origin map.
+ */
+
+import { expandRootEntry } from './morphology.js';
+import { IRREGULAR_FORMS, LEXICON_ROOTS } from './lexicon-roots.js';
+
+/** Build the complete lexicon lookup table from roots, morphology, and irregulars. */
+export function buildLexicon() {
+  const words = new Set();
+  const origins = new Map();
+
+  const register = (word, root, inflected) => {
+    if (word.length < 3 || word.length > 9 || !/^[A-Z]+$/.test(word)) return;
+    words.add(word);
+    const prev = origins.get(word);
+    // Prefer marking a word as an inflected derivative when a non-identical root produced it.
+    if (!prev || (!prev.inflected && inflected)) {
+      origins.set(word, { root, inflected: inflected && word !== root });
+    }
+  };
+
+  for (const chunk of Object.values(LEXICON_ROOTS)) {
+    const entries = chunk.trim().split(/\s+/);
+    for (const entry of entries) {
+      if (!entry) continue;
+      for (const item of expandRootEntry(entry)) {
+        register(item.word, item.root, item.inflected);
+      }
+    }
+  }
+
+  for (const line of IRREGULAR_FORMS) {
+    const arrow = line.indexOf('>');
+    if (arrow === -1) continue;
+    const root = line.slice(0, arrow).trim().toUpperCase();
+    register(root, root, false);
+    const forms = line.slice(arrow + 1).split(',');
+    for (const raw of forms) {
+      const form = raw.trim().toUpperCase();
+      if (form) register(form, root, form !== root);
+    }
+  }
+
+  return { words, origins };
+}
+
+/** Check whether an uppercase string is a recognized lexicon word. */
+export function isValidWord(lexicon, word) {
+  return lexicon.words.has(word.toUpperCase());
+}
+
+/** Return `{ root, inflected }` if the word exists in the lexicon, else null. */
+export function getWordOrigin(lexicon, word) {
+  return lexicon.origins.get(word.toUpperCase()) ?? null;
+}
+
+/** Return total valid word count in the built lexicon. */
+export function getLexiconCount(lexicon) {
+  return lexicon.words.size;
+}
