@@ -20,11 +20,17 @@ export function buildLexicon() {
     }
   };
 
+  // Irregular verbs supply their own past forms; drop generated "-ED" forms like FINDED.
+  const irregularRoots = new Set(
+    IRREGULAR_FORMS.map((line) => line.slice(0, line.indexOf('>')).trim().toUpperCase()),
+  );
+
   for (const chunk of Object.values(LEXICON_ROOTS)) {
     const entries = chunk.trim().split(/\s+/);
     for (const entry of entries) {
       if (!entry) continue;
       for (const item of expandRootEntry(entry)) {
+        if (item.inflected && irregularRoots.has(item.root) && item.word.endsWith('ED')) continue;
         register(item.word, item.root, item.inflected);
       }
     }

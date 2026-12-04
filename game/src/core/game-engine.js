@@ -489,7 +489,7 @@ export function castForgedWord(state) {
     hpAfter,
     pierced: evalResult.pierced,
     hexSuppressed: evalResult.hexSuppressed,
-    shieldBlocked: !evalResult.pierced && evalResult.shield > 0 ? Math.min(evalResult.shield, evalResult.raw) : 0,
+    shieldBlocked: Math.min(evalResult.effectiveShield, evalResult.afterBoss),
     mult: evalResult.effectiveMult,
   };
 
@@ -691,6 +691,12 @@ export function scrapTurnFallback(state) {
     };
   }
 
+  const hazardOutcome = applyEndOfTurnHazards(keptHand, nextBoss, state.turn);
+  keptHand = hazardOutcome.hand;
+  const hazardKind = getBossTurnRules(nextBoss, state.turn).endHazardKind;
+  const hazardMsg =
+    hazardOutcome.hitLetters.length > 0 ? ` · ${hazardKind}: ${hazardOutcome.hitLetters.join(',')}` : '';
+
   const nextTurn = state.turn + 1;
   const nextTurnLocks = getBossTurnRules(nextBoss, nextTurn).lockedVowels;
   let refilledHand = refillHandBalanced(keptHand, state.bag, nextDiscard, state.rng, nextTurnLocks);
@@ -706,7 +712,7 @@ export function scrapTurnFallback(state) {
     confirmZeroCast: false,
     forgeLog: nextLog,
     stats: { ...state.stats, totalTurnsUsed: nextTurnsUsed },
-    feedback: { kind: 'info', text: 'SCRAP TURN — REDREW TILES FOR 0 DMG' },
+    feedback: { kind: 'info', text: `SCRAP TURN — REDREW TILES FOR 0 DMG${hazardMsg}` },
   };
 }
 

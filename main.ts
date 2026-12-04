@@ -14,7 +14,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
 
@@ -73,6 +73,19 @@ function copyDirectoryClean(srcDir: string, dstDir: string): void {
 }
 
 function runSubmissionPackager(): void {
+  const outputRoot = resolve(OUTPUT_DIR);
+  const sourceRoots = [resolve(REPO_ROOT, 'game'), resolve(REPO_ROOT, 'screenshots')];
+  const overlaps = (a: string, b: string) => {
+    const rel = relative(a, b);
+    return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+  };
+  // Refuse an output dir that is, contains, or sits inside a source tree: clearing it would delete the sources.
+  if (resolve(REPO_ROOT) === outputRoot || sourceRoots.some((src) => overlaps(src, outputRoot) || overlaps(outputRoot, src))) {
+    console.error(`SPELLSMITH packaging refused: MAKEFUN_OUTPUT_DIR (${outputRoot}) overlaps the repository's game/ or screenshots/.`);
+    process.exitCode = 1;
+    return;
+  }
+
   ensureOutputDirectory(OUTPUT_DIR);
 
   const srcGame = join(REPO_ROOT, 'game');

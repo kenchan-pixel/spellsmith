@@ -261,6 +261,7 @@ export function computeSpellDamage({ tiles, relics, boss, turn, lexicon }) {
     effectiveMult,
     subtotal,
     raw,
+    afterBoss,
     bossRuleNote,
     shield,
     effectiveShield,

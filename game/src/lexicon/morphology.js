@@ -32,8 +32,9 @@ function addVowelSuffix(root, suffix, flags) {
   return `${root}${suffix}`;
 }
 
-/** Generate plural form for regular nouns (`s`, `es`, or `ies`). */
-export function pluralizeNoun(root, forceEs = false) {
+/** Generate plural form for regular nouns (`s`, `es`, `zzes`, or `ies`). */
+export function pluralizeNoun(root, forceEs = false, doubleFinal = false) {
+  if (doubleFinal && root.endsWith('z')) return `${root}zes`;
   if (forceEs || ES_ENDING_RE.test(root)) return `${root}es`;
   if (CONSONANT_Y_RE.test(root)) return `${root.slice(0, -1)}ies`;
   return `${root}s`;
@@ -41,11 +42,7 @@ export function pluralizeNoun(root, forceEs = false) {
 
 /** Generate 3rd-person singular, past, and present participle verb forms. */
 export function inflectVerb(root, flags = '') {
-  const sForm = ES_ENDING_RE.test(root)
-    ? `${root}es`
-    : CONSONANT_Y_RE.test(root)
-      ? `${root.slice(0, -1)}ies`
-      : `${root}s`;
+  const sForm = pluralizeNoun(root, false, flags.includes('d'));
   const edForm = addVowelSuffix(root, 'ed', flags);
   const ingForm = addVowelSuffix(root, 'ing', flags);
   return [sForm, edForm, ingForm];
@@ -78,7 +75,7 @@ export function expandRootEntry(entry) {
   pushForm(rawRoot, false);
 
   if (flags.includes('n')) {
-    pushForm(pluralizeNoun(rawRoot, flags.includes('e')), true);
+    pushForm(pluralizeNoun(rawRoot, flags.includes('e'), flags.includes('d')), true);
   }
   if (flags.includes('v')) {
     for (const f of inflectVerb(rawRoot, flags)) pushForm(f, true);
@@ -92,12 +89,12 @@ export function expandRootEntry(entry) {
     for (const f of inflectAdjective(rawRoot, flags)) pushForm(f, true);
   }
   if (flags.includes('l') && VOWEL_RE.test(rawRoot)) {
-    const lyStem = CONSONANT_Y_RE.test(rawRoot)
-      ? `${rawRoot.slice(0, -1)}i`
+    const lyForm = CONSONANT_Y_RE.test(rawRoot)
+      ? `${rawRoot.slice(0, -1)}ily`
       : rawRoot.endsWith('le') && rawRoot.length > 3
-        ? rawRoot.slice(0, -1)
-        : rawRoot;
-    pushForm(`${lyStem}ly`, true);
+        ? `${rawRoot.slice(0, -1)}y`
+        : `${rawRoot}ly`;
+    pushForm(lyForm, true);
   }
 
   return results;

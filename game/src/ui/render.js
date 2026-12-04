@@ -4,7 +4,7 @@
 
 import { BOSS_GAUNTLET, getBossTurnRules } from '../data/bosses.js';
 import { RELIC_CATALOG } from '../data/relics.js';
-import { evaluateCurrentAnvil, predictKeptHazardTargets } from '../core/game-engine.js';
+import { evaluateCurrentAnvil, hasAnyPlayableWord, predictKeptHazardTargets } from '../core/game-engine.js';
 import { BOSS_EMBLEMS, BRAND_CREST_SVG, RELIC_ICONS } from './icons.js';
 import { getLexiconCount } from '../lexicon/lexicon.js';
 
@@ -539,8 +539,8 @@ function renderRackPanel(state, evalResult) {
             [TAB] REFORGE (${state.reforgesLeft}/${state.reforgesMax})
           </button>
           ${
-            state.reforgesLeft === 0
-              ? '<button type="button" class="cta-secondary" data-action="scrap-turn" title="Discard tiles and advance turn">SCRAP TURN (0 DMG)</button>'
+            state.reforgesLeft === 0 || !hasAnyPlayableWord(state)
+              ? '<button type="button" class="cta-secondary" data-action="scrap-turn" title="Discard tiles and advance turn">[0] SCRAP TURN (0 DMG)</button>'
               : ''
           }
         </div>
@@ -665,7 +665,7 @@ function renderRulesModal(showRules) {
           </div>
           <div class="modal-block">
             <h4>TILE STATES &amp; ANTI-BRICK</h4>
-            <div>Every refill guarantees <strong>3–5 vowels (A E I O U)</strong>, with 2+ unlocked against next turn's lock. <strong>RUST</strong> sets tile value to 1; <strong>HEX</strong> disables all ×MULT when forged.</div>
+            <div>Every refill aims for <strong>3–5 vowels (A E I O U)</strong> and always keeps 2+ unlocked against next turn's lock (extra vowels only when a LOCK forces it). No word possible? <strong>[0] SCRAP</strong> redraws for 0 DMG. <strong>RUST</strong> sets tile value to 1; <strong>HEX</strong> disables all ×MULT when forged.</div>
           </div>
           <div class="modal-block">
             <h4>AFFIX MATCHING (TRANSPARENT)</h4>

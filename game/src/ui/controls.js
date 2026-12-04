@@ -11,6 +11,7 @@ import {
   evaluateCurrentAnvil,
   forgeTileByLetter,
   forgeTileByRackIndex,
+  hasAnyPlayableWord,
   popLastForgedTile,
   scrapTurnFallback,
   shuffleRackOrder,
@@ -163,6 +164,11 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
     const flags = getFlags();
     const activeTag = document.activeElement?.tagName;
     if (activeTag === 'INPUT' && event.key !== 'Enter') return;
+    // A held Enter must not auto-confirm the 0-DMG warning or chain casts.
+    if (event.repeat && event.key === 'Enter') {
+      event.preventDefault();
+      return;
+    }
 
     if (event.key === '?' || (event.key === '/' && event.shiftKey)) {
       event.preventDefault();
@@ -179,7 +185,8 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
     }
 
     if (state.phase === 'title') {
-      if (event.key === 'Enter') {
+      // Let a focused menu button (e.g. DAILY) handle its own Enter activation.
+      if (event.key === 'Enter' && activeTag !== 'BUTTON') {
         event.preventDefault();
         const input = rootEl.querySelector('#seed-input');
         const seedVal = normalizeSeed(input ? input.value : state.seed);
@@ -203,7 +210,7 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
     }
 
     if (state.phase === 'summary') {
-      if (event.key === 'Enter') {
+      if (event.key === 'Enter' && activeTag !== 'BUTTON') {
         event.preventDefault();
         audio.playDraft();
         restartRun(randomSeedCode(), 'draft');
@@ -253,6 +260,14 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
         setState(next);
       } else {
         handleCast();
+      }
+      return;
+    }
+    if (event.key === '0') {
+      if (!state.reforgeMode && (state.reforgesLeft === 0 || !hasAnyPlayableWord(state))) {
+        event.preventDefault();
+        audio.playReturn();
+        setState(scrapTurnFallback(state));
       }
       return;
     }
