@@ -5,8 +5,8 @@
 import { expandRootEntry } from './morphology.js';
 import { IRREGULAR_FORMS, LEXICON_ROOTS } from './lexicon-roots.js';
 
-/** Build the complete lexicon lookup table from roots, morphology, and irregulars. */
-export function buildLexicon() {
+/** Build the complete lexicon lookup table from roots, morphology, irregulars, and an optional bundled word list. */
+export function buildLexicon(extraWords = []) {
   const words = new Set();
   const origins = new Map();
 
@@ -48,7 +48,24 @@ export function buildLexicon() {
     }
   }
 
+  // Bundled ENABLE list widens validity only; root origins stay with the curated entries above.
+  for (const raw of extraWords) {
+    const word = raw.trim().toUpperCase();
+    if (word.length >= 3 && word.length <= 9 && /^[A-Z]+$/.test(word)) words.add(word);
+  }
+
   return { words, origins };
+}
+
+/** Fetch the bundled newline-separated word list (game/data/words.txt); returns [] if unavailable. */
+export async function loadBundledWords(url = './data/words.txt') {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return [];
+    return (await res.text()).split('\n');
+  } catch {
+    return [];
+  }
 }
 
 /** Check whether an uppercase string is a recognized lexicon word. */

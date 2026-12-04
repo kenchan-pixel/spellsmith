@@ -7,16 +7,17 @@ import { createRunState, enterStarterDraft } from './core/game-engine.js';
 import { getDailySeedCode } from './core/seeded-rng.js';
 import { bindGameControls } from './ui/controls.js';
 import { renderGame } from './ui/render.js';
-import { buildLexicon } from './lexicon/lexicon.js';
+import { buildLexicon, loadBundledWords } from './lexicon/lexicon.js';
 
-function bootSpellsmith() {
+async function bootSpellsmith() {
   const rootEl = document.getElementById('app');
   if (!rootEl) return;
 
   const params = new URLSearchParams(window.location.search);
   const initialSeed = params.get('seed') ?? getDailySeedCode();
 
-  const lexicon = buildLexicon();
+  rootEl.textContent = 'HEATING THE FORGE…';
+  const lexicon = buildLexicon(await loadBundledWords());
   const audio = createForgeAudio();
 
   let state = createRunState(initialSeed, lexicon);

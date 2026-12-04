@@ -716,18 +716,29 @@ export function scrapTurnFallback(state) {
   };
 }
 
+const playableCache = new WeakMap();
+
 /** Check quickly whether any valid >=3 letter word can currently be forged from unlocked tiles. */
 export function hasAnyPlayableWord(state) {
   if (state.phase !== 'battle') return true;
   const available = new Map();
+  const letters = [];
   for (const t of state.hand) {
     if (t && !t.locked) {
       available.set(t.letter, (available.get(t.letter) ?? 0) + 1);
+      letters.push(t.letter);
     }
   }
 
+  // Render calls this every frame; memoise per lexicon by sorted unlocked letters.
+  let cache = playableCache.get(state.lexicon);
+  if (!cache) playableCache.set(state.lexicon, (cache = new Map()));
+  const key = letters.sort().join('');
+  if (cache.has(key)) return cache.get(key);
+
+  let found = false;
   for (const word of state.lexicon.words) {
-    if (word.length > 9) continue;
+    if (word.length > letters.length) continue;
     const needed = new Map();
     let ok = true;
     for (let i = 0; i < word.length; i++) {
@@ -739,7 +750,11 @@ export function hasAnyPlayableWord(state) {
       }
       needed.set(ch, next);
     }
-    if (ok) return true;
+    if (ok) {
+      found = true;
+      break;
+    }
   }
-  return false;
+  cache.set(key, found);
+  return found;
 }
