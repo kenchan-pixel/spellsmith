@@ -56,13 +56,13 @@ export function tutorialStep(state, evalResult) {
 
 const STEPS = [
   null,
-  ['1/3 · FORGE', 'Type A–Z or click rack tiles to forge a 3+ letter word. The live damage formula sits under the anvil.'],
-  ['2/3 · CARRY-OVER', "Unused tiles stay in hand next turn. Spend high tiles before the warning card's hazard hits them."],
-  ['3/3 · REFORGE', 'Bad letters or a curse coming? [TAB] or right-click tiles to REFORGE them for free.'],
+  ['1/3 · FORGE', () => 'Type A–Z or click rack tiles to forge a 3+ letter word. The live damage formula sits under the anvil.'],
+  ['2/3 · CARRY-OVER', () => "Unused tiles stay in hand next turn. Spend high tiles before the warning card's hazard hits them."],
+  ['3/3 · REFORGE', (s) => `Bad letters or a curse coming? <b class="c-frost">REFORGE is FREE</b> (${s?.reforgesLeft ?? 2} left this fight): [TAB] with nothing focused, or right-click tiles. <b class="c-rust">[0] SCRAP</b> is different: it costs a turn for 0 DMG.`],
 ];
 
-export function renderTutorial(step) {
+export function renderTutorial(step, state, hint = '') {
   if (!step) return '';
   const [title, body] = STEPS[step];
-  return `<div class="tut tut-${step}" role="note"><b>${title}</b><p>${body}</p><button type="button" class="tut-skip" data-action="tut-skip">SKIP ✕</button></div>`;
+  return `<div class="tut tut-${step}" role="note"><b>${title}</b><p>${body(state)}${step < 3 && hint ? ` ${hint}` : ''}</p><button type="button" class="tut-skip" data-action="tut-skip">SKIP ✕</button></div>`;
 }

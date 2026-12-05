@@ -38,14 +38,14 @@ Then open `http://127.0.0.1:4173/` (or jump straight to a deterministic run seed
 | Input | Action |
 |---|---|
 | `A–Z` / `1–9` / Click tile | Forge letter onto Spell Anvil (or click Anvil tile to return); `1–N` picks options on menu screens |
-| `Backspace` / `Esc` | Remove last tile / Clear Spell Anvil (or cancel Reforge, restoring the anvil; close dialogs) |
+| `Backspace` / `Esc` | Remove last tile / Clear Spell Anvil (or cancel Reforge, restoring the anvil; close dialogs). In battle `Esc` also drops keyboard focus so `Tab` reforges again |
 | `Space` | Shuffle Forge Hand order |
-| `Tab` / Right-click tile | Toggle Reforge mode & mark tiles to swap (Tab moves focus normally when a button is focused) |
-| `Enter` | Cast Spell (or confirm Reforge / confirm 0-DMG cast — press again, holding the key does not confirm) |
-| `0` | Scrap turn (costs 1 turn; only when Reforge is spent or no word is possible) |
-| `← → ↑ ↓` | Move focus between cards on route / shop / Hearth / Shrine screens |
+| `Tab` (nothing focused) / Right-click tile | Toggle Reforge mode & mark tiles to swap — Reforge is free. Once a tile or button has focus, `Tab` / `Shift+Tab` move focus normally |
+| `Enter` | Cast Spell (or confirm Reforge). A 0-DMG cast needs a second `Enter`; holding the key does not confirm. On a focused tile or button, `Enter` / `Space` activates that control instead |
+| `0` | Scrap turn: −1 turn, 0 DMG. Hover or focus the button to see which tiles are discarded |
+| `← → ↑ ↓` | Move focus between cards on route / shop / Hearth / Shrine screens; `← →` switch Codex tabs |
 | `R` / `L` or `Esc` | Peddler: reroll / leave |
-| `?` | Toggle Codex (rules, all 30 relics, Wardens, records, replay tutorial) |
+| `?` | Toggle Codex (rules, all 30 relics, Wardens at your Ascension, records, replay tutorial) |
 
 ## Submission Packager
 

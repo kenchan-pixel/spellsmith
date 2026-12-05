@@ -87,7 +87,28 @@ const SPR = {
     glow: { x: ['#fff099', '#ffffff', '#ffe0a0'], y: ['#ff6b2b', '#ffb833', '#ff8a3a'] },
     aura: '#ffb833',
   },
+  rust_hound: {
+    g: '..kk........|.kbk........|.kbbk.......|.kbcbk......|.kbcbbkkkkkk|.kbbbbbbbbbb|..kbbbbbbbbb|..kbkkkbbbbb|..kbkyxkbbbb|..kbbkkbbbbb|...kbbbbcccc|...kbbbcccck|....kbbcccck|....kkwkkkkk|.....kawkaaa|......kkbbbb|.kkbbbkkbbbb|kbbbbbbbbcbb|kbbbbbbbccbb|kbbkbbbbbcbb|kbbk.kbbkbbb|kbbk.kbbk.kk|kcck.kcck...|kkkk.kkkk...',
+    p: { a: '#2a2f3a', b: '#5a5f6e', c: '#a8b0c0', g: '#e8b85a', w: '#f2e6cf' },
+    glow: { x: ['#fff099', '#ffffff', '#ffe0a0'], y: ['#ff6b2b', '#ffb833', '#ff8a3a'] },
+    aura: '#ffb833',
+  },
+  seal_warden: {
+    g: '...........k|..........kb|.........kbb|..x.....kbbb|..y....kbbkk|..w...kbbkaa|..w...kbkaya|..w...kbkaaa|..w..kbbbkaa|.kgk.kbbbbkk|..kk.kbbbbbb|...kkbbcbbbb|....kbbcbbbb|....kbcbbbkk|...kbbcbbkrr|...kbcbbbkrg|...kbcbbbkrr|..kbbcbbbbkk|..kbcbbbbbbb|.kbbcbbbbbbb|.kbcbbbbbbbb|kbbcbbbbbbbb|kkkkkkkkkkkk',
+    p: { a: '#2a2f3a', b: '#5a5f6e', c: '#a8b0c0', g: '#e8b85a', w: '#f2e6cf', r: '#c0202a' },
+    glow: { x: ['#fff099', '#ffffff', '#ffe0a0'], y: ['#ff6b2b', '#ffb833', '#ff8a3a'] },
+    aura: '#ffb833',
+  },
+  hex_weaver: {
+    g: '.k..........|.kk.........|..kck.......|..kcck..kkkk|...kcckkbbbb|....kckbbbbb|.....kbbbbbb|.....kbkkkkk|.....kbkyyyy|.....kbkkkkk|.....kbbbbkg|..kkkkkbbbkg|.kccccckkggg|kcbbbbckbbkc|kbbbbbbkbbkx|.kbbkbbkbbkc|.kbbkbbbbbkx|.kaakbbbbbkc|..kk.kbbbbkx|.....kbbbbkc|.....kbbk.kk|.....kbbk...|....kkbbk...|....kkkkk...',
+    p: { a: '#2a2f3a', b: '#5a5f6e', c: '#a8b0c0', g: '#e8b85a' },
+    glow: { x: ['#fff099', '#ffffff', '#ffe0a0'], y: ['#ff6b2b', '#ffb833', '#ff8a3a'] },
+    aura: '#ffb833',
+  },
 };
+const ELITE_NAMES = { 'OXIDE HOUND': 'rust_hound', 'WAX INQUISITOR': 'seal_warden', 'RUNE REAVER': 'hex_weaver' };
+/** Sprite id for a warden/elite/record (elites share spriteId 'elite'; pick their own silhouette by id or name). */
+export const spriteIdOf = (b) => (SPR[b?.id] ? b.id : ELITE_NAMES[b?.name] ?? (SPR[b?.spriteId] ? b.spriteId : 'elite'));
 const VARIANTS = {
   rust: { a: '#3a2418', b: '#8a4a2a', c: '#c97a4a', glow: { y: ['#ff6b2b', '#ff9a4a', '#c95d32'] }, aura: '#c95d32' },
   frost: { a: '#1d3a4e', b: '#4a7a9a', c: '#a8e0ff', glow: { y: ['#5cc8ff', '#c0ecff', '#3a90d0'], x: ['#ffffff', '#e0f6ff', '#ffffff'] }, aura: '#5cc8ff' },

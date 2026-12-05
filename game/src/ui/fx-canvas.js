@@ -2,7 +2,7 @@
  * Presentational juice layer: one pointer-events-none canvas for particles, damage popups, callouts and relic cascades.
  */
 
-import { REDUCED, drawText, spritePixels, spriteOrigin, STAGE, textWidth } from './pixel-sprites.js';
+import { REDUCED, drawText, spritePixels, spriteIdOf, spriteOrigin, STAGE, textWidth } from './pixel-sprites.js';
 
 const GOLD = '#ffb833';
 const CRIT = '#fff099';
@@ -166,18 +166,19 @@ export function createFx({ audio, warden, appEl }) {
       if (!meta) return;
       const { x, y } = center(bossRect);
       const dmg = meta.damage ?? 0;
-      audio.playCast(meta.pierced, meta.isLethal);
-      if (meta.pierced) audio.playPierceShatter?.();
+      const broke = meta.shieldBroken ?? ('shieldCountered' in meta ? meta.shieldCountered && dmg > 0 : meta.pierced && dmg > 0);
+      audio.playCast(broke, meta.isLethal);
+      if (broke) audio.playPierceShatter?.();
       if (dmg > 0) {
         warden?.hit(Math.min(4, 1 + dmg / 15));
         shake(appEl);
-        burst(x, y, meta.pierced ? 22 : 14, meta.pierced ? [PIERCE, '#b8ffd8', CRIT] : [EMBER, GOLD, CRIT], 260);
+        burst(x, y, broke ? 22 : 14, broke ? [PIERCE, '#b8ffd8', CRIT] : [EMBER, GOLD, CRIT], 260);
       }
       const big = dmg >= 25 || meta.isLethal;
       popup(dmg > 0 ? `-${dmg}` : ctx.zeroLabel ?? 'BLOCKED', x, bossRect ? bossRect.top + bossRect.height * 0.45 : y, { color: dmg <= 0 ? '#948592' : big ? CRIT : GOLD, s: big ? 7 : 5, big, rise: 40 });
       const calls = [];
       if (meta.isLethal) calls.push(['LETHAL!', '#e63946']);
-      else if (meta.pierced) calls.push(['PIERCE!', PIERCE]);
+      else if (broke) calls.push(['PIERCE!', PIERCE]);
       const mirror = (meta.triggers ?? []).find((tr) => tr.relicId === 'mirror_die');
       if (meta.isPalindrome) calls.push([mirror?.label ? `PALINDROME ${mirror.label}!` : 'PALINDROME!', '#c466ff']);
       if ((meta.word?.length ?? 0) >= 7) calls.push(['OVERFORGE!', EMBER]);
@@ -206,7 +207,7 @@ export function createFx({ audio, warden, appEl }) {
     onBossDefeat(boss, stageRect) {
       audio.playBossDefeat?.();
       if (stageRect && !REDUCED) {
-        const id = boss?.spriteId ?? boss?.id;
+        const id = spriteIdOf(boss);
         const variant = boss?.paletteVariant;
         const u = stageRect.width / STAGE.W;
         const o = spriteOrigin(id, variant);

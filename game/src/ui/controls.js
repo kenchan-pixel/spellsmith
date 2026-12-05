@@ -3,8 +3,10 @@
  */
 
 import * as A from './actions.js';
+import { RELIC_CATALOG } from '../data/relics.js';
 import { getDailySeedCode, normalizeSeed, randomSeedCode } from '../core/seeded-rng.js';
-import { scrapInfo } from './render.js';
+import { scrapInfo, seedRibbon } from './render.js';
+import { REDUCED } from './pixel-sprites.js';
 import { finishTutorial, replayTutorial } from './tutorial.js';
 
 const rectOf = (root, sel) => root.querySelector(sel)?.getBoundingClientRect() ?? null;
@@ -47,6 +49,14 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
     else if (next.feedback && next.feedback !== prev.feedback) fx.onInvalid(rootEl.querySelector('.anvil-panel'));
   }
 
+  // Leaving battle: keep the battle screen up while hit/kill FX play, then switch (main.js clears leftover FX).
+  let hold = false;
+  const commit = (prev, next) => {
+    if (prev.phase !== 'battle' || next.phase === 'battle') return setState(next);
+    hold = true;
+    setTimeout(() => ((hold = false), setState(next)), REDUCED ? 250 : 650);
+  };
+
   function handleCast() {
     const prev = getState();
     const ev = A.evaluateCurrentAnvil(prev);
@@ -56,25 +66,14 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
     const relicRects = new Map([...rootEl.querySelectorAll('.side [data-relic-id]')].map((el) => [el.dataset.relicId, el.getBoundingClientRect()]));
     const next = A.castForgedWord(prev);
     if (next === prev) return;
-    setState(next);
+    commit(prev, next);
     const engineMeta = next.lastCastMeta && next.lastCastMeta !== prev.lastCastMeta ? next.lastCastMeta : null;
     const casted = engineMeta || next.turn !== prev.turn || next.phase !== prev.phase || next.forgeLog !== prev.forgeLog || next.boss?.hp !== prev.boss?.hp;
     if (!casted) {
       fx.onInvalid(rootEl.querySelector('.anvil-panel'));
       return;
     }
-    const gained = (next.embers ?? 0) - (prev.embers ?? 0);
-    const meta = engineMeta ?? {
-      word: ev.analysis?.word ?? '',
-      damage: ev.valid ? ev.finalDamage : 0,
-      pierced: ev.pierced,
-      isLethal: ev.isLethal,
-      isPalindrome: false,
-      effectiveMult: ev.effectiveMult,
-      triggers: [...ev.additives.map((a) => ({ relicId: a.id, label: `+${a.amount}` })), ...ev.multipliers.map((m) => ({ relicId: m.id, label: `×${m.factor}` }))],
-      hazardsHit: [],
-      embersEarned: gained > 0 ? gained : 0,
-    };
+    const meta = engineMeta ?? { word: ev.analysis?.word ?? '', damage: 0, triggers: [], hazardsHit: [] };
     const zeroLabel = ev.afterBoss === 0 && ev.valid ? ev.bossModifiers?.find((m) => /SILENCE|VOID/.test(m.kind))?.kind ?? ev.bossRuleNote?.split(':')[0] ?? 'NO DAMAGE' : 'BLOCKED';
     fx.onCast(meta, bossRect, { anvilRect, relicRects, zeroLabel });
     if (meta.isLethal) fx.later(() => fx.onBossDefeat(prev.boss, stageRect), 60);
@@ -132,7 +131,7 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
       if (s.reforgeMode || !scrapInfo(s).allowed) return;
       const next = A.scrapTurnFallback(s);
       audio.playReturn();
-      setState(next);
+      commit(s, next);
       afterTurn(s, next);
     },
     'tut-skip': (s, f) => (finishTutorial(), setFlags({ ...f })),
@@ -161,7 +160,13 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
     'shrine-relic': (s, f, t) => {
       flags_(f, { shrinePick: false });
       audio.playReforge();
-      setState(A.chooseShrineOption(s, 'transmute', t.dataset.relicId));
+      const next = A.chooseShrineOption(s, 'transmute', t.dataset.relicId);
+      const lt = next.lastTransmute && next.lastTransmute !== s.lastTransmute ? next.lastTransmute : null;
+      const rel = (x) => (typeof x === 'string' ? RELIC_CATALOG[x] : x);
+      const had = new Set(s.relics.map((r) => r.id));
+      const receipt = lt ? { from: rel(lt.from), to: rel(lt.to) } : { from: s.relics.find((r) => r.id === t.dataset.relicId), to: next.relics?.find((r) => !had.has(r.id)) };
+      flags_(f, { receipt: receipt.to ? receipt : null });
+      setState(next);
     },
     'replace-drop': (s, f, t) => (audio.playShopBuy(), setState(A.resolveRelicReplace(s, t.dataset.relicId))),
     'replace-decline': (s) => (audio.playReturn(), setState(A.resolveRelicReplace(s, null))),
@@ -171,12 +176,31 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
   const flags_ = (f, patch) => Object.assign(f, patch);
   const RUN_PHASES = ['draft', 'map', 'shop', 'rest', 'shrine', 'battle'];
   let confirmTimer = 0;
-  const TILE = /^(forge-rack|unforge-pos)$/;
 
   // The seed draft lives in flags (no re-render) so ascension/SFX/codex re-renders keep what was typed.
   rootEl.addEventListener('input', (e) => {
-    if (e.target.id === 'seed-input') getFlags().seedDraft = e.target.value;
+    if (e.target.id !== 'seed-input') return;
+    getFlags().seedDraft = e.target.value;
+    const s = getState();
+    const d = normalizeSeed(e.target.value).slice(0, 18);
+    const rb = rootEl.querySelector('.pb-ribbon');
+    if (rb) rb.outerHTML = seedRibbon(d, s.ascension ?? 0, d !== s.seed);
   });
+
+  // Scrap preview: mark the tiles that would leave the hand (extra vowel-refill swaps marked distinctly).
+  const scrapMark = (e, on) => {
+    if (!e.target.closest?.('[data-action="scrap-turn"]')) return;
+    const i = on ? A.getScrapInfo(getState()) : null;
+    rootEl.querySelectorAll('.rack [data-index]').forEach((el) => {
+      const k = Number(el.dataset.index);
+      el.classList.toggle('sx', !!i?.discardIndices?.includes(k) && !i.extraIndices.includes(k));
+      el.classList.toggle('sx2', !!i?.extraIndices.includes(k));
+    });
+  };
+  rootEl.addEventListener('mouseover', (e) => scrapMark(e, true));
+  rootEl.addEventListener('focusin', (e) => scrapMark(e, true));
+  rootEl.addEventListener('mouseout', (e) => scrapMark(e, false));
+  rootEl.addEventListener('focusout', (e) => scrapMark(e, false));
 
   // Focusable relic tooltip: full rule + example for [data-tip] on hover or keyboard focus.
   const tip = document.createElement('div');
@@ -198,9 +222,13 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
   for (const ev of ['mouseleave', 'focusout', 'click']) rootEl.addEventListener(ev, () => (tip.hidden = true));
 
   rootEl.addEventListener('click', (event) => {
+    if (hold) return event.preventDefault();
     const t = event.target.closest('[data-action]');
     if (!t || t.disabled) return;
+    if (getState().phase === 'battle') getFlags().receipt = null;
     CLICK[t.dataset.action]?.(getState(), getFlags(), t, event);
+    // Mouse clicks in battle leave focus on <body> so TAB = Reforge and ENTER = cast keep working.
+    if (event.detail > 0 && getState().phase === 'battle' && !getFlags().showRules) document.activeElement?.blur?.();
   });
 
   rootEl.addEventListener('contextmenu', (event) => {
@@ -212,6 +240,7 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
   });
 
   window.addEventListener('keydown', (event) => {
+    if (hold) return event.preventDefault();
     const state = getState();
     const flags = getFlags();
     const active = document.activeElement;
@@ -232,8 +261,11 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
       const i = items.indexOf(active);
       return items.at(event.shiftKey ? (i <= 0 ? -1 : i - 1) : (i + 1) % items.length)?.focus();
     }
-    // A keyboard-focused menu/dialog button activates natively on Enter/Space.
-    if ((key === 'Enter' || key === ' ') && tag === 'BUTTON' && !TILE.test(active.dataset.action ?? '') && active.matches(':focus-visible')) return;
+    // A focused button activates natively on Enter/Space (battle: any focused button incl. rack tiles; menus: keyboard focus).
+    if ((key === 'Enter' || key === ' ') && tag === 'BUTTON' && (state.phase === 'battle' || active.matches(':focus-visible'))) {
+      if (state.phase === 'battle') flags.receipt = null;
+      return;
+    }
 
     if (key === '?' || (key === '/' && event.shiftKey)) {
       stop();
@@ -241,6 +273,13 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
     }
     if (flags.showRules) {
       if (key === 'Escape') stop(), setFlags({ ...flags, showRules: false });
+      else if ((key === 'ArrowLeft' || key === 'ArrowRight') && active?.getAttribute('role') === 'tab') {
+        stop();
+        const tabs = [...rootEl.querySelectorAll('[role="tab"]')].map((b) => b.dataset.tab);
+        const tab = tabs[(tabs.indexOf(active.dataset.tab) + (key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+        setFlags({ ...flags, codexTab: tab });
+        rootEl.querySelector(`#cx-tab-${tab}`)?.focus();
+      }
       return;
     }
     if (state.pendingRelicReplace) {
@@ -280,16 +319,17 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
       return;
     }
     if (phase !== 'battle') return;
+    flags.receipt = null;
 
     if (key === 'Tab') {
-      // Tab = Reforge only from the board (body, tiles, mouse-focused battle controls); keyboard focus navigation stays native.
-      const board = !active || active === document.body || TILE.test(active.dataset?.action ?? '') || (!active.matches(':focus-visible') && !!active.closest('.main'));
-      if (event.shiftKey || !board) return;
+      // Tab = Reforge only when nothing is focused; any focused element (incl. rack tiles) keeps native Tab navigation.
+      if (event.shiftKey || (active && active !== document.body)) return;
       return stop(), setState(A.toggleReforgeMode(state));
     }
     if (key === ' ') return stop(), CLICK.shuffle(state);
     if (key === 'Escape') {
       stop();
+      active?.blur?.();
       return CLICK[state.reforgeMode ? 'cancel-reforge' : 'clear'](state);
     }
     if (key === 'Backspace') return stop(), audio.playReturn(), setState(A.popLastForgedTile(state));

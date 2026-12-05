@@ -4,7 +4,7 @@
 
 import { createForgeAudio } from './audio/forge-sfx.js';
 import { getDailySeedCode, normalizeSeed } from './core/seeded-rng.js';
-import { createRunState, enterStarterDraft, recordsReady, setRunAscension } from './ui/actions.js';
+import { createRunState, enterStarterDraft, setRunAscension } from './ui/actions.js';
 import { bindGameControls } from './ui/controls.js';
 import { createFx } from './ui/fx-canvas.js';
 import { getWardenView } from './ui/pixel-sprites.js';
@@ -84,7 +84,7 @@ async function bootSpellsmith() {
     if (nextState.phase !== state.phase) flags.shrinePick = false;
     const b = state.boss;
     const nb = nextState.boss;
-    if (nextState.phase === 'battle' && (state.phase !== 'battle' || nb?.id !== b?.id || nextState.actIndex !== state.actIndex)) fx.reset();
+    if ((nextState.phase === 'battle') !== (state.phase === 'battle') || (nextState.phase === 'battle' && (nb?.id !== b?.id || nextState.actIndex !== state.actIndex))) fx.reset();
     state = nextState;
     render();
   };
@@ -98,6 +98,7 @@ async function bootSpellsmith() {
     fx.reset();
     flags.seedDraft = null;
     flags.confirmNew = false;
+    flags.receipt = null;
     if (targetPhase === 'draft') next = enterStarterDraft(next);
     if (!returnOnly) setState(next);
     return next;
@@ -111,7 +112,6 @@ async function bootSpellsmith() {
   bindGameControls({ rootEl, getState: () => state, setState, getFlags: () => flags, setFlags, restartRun, audio, fx, setAscension });
 
   render();
-  recordsReady.then(render);
 }
 
 bootSpellsmith();

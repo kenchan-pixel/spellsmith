@@ -3,9 +3,10 @@
  */
 
 import { BOSS_GAUNTLET } from '../data/bosses.js';
+import * as A from './actions.js';
 import { pxIcon, relicIcon } from './icons.js';
 import { pxText } from './pixel-sprites.js';
-import { esc, kc, relicCard, sellValue, tipAttr } from './render.js';
+import { esc, kc, relicCard, sellValue, tipAttr, wardenImg } from './render.js';
 
 const KIND = { elite: ['ELITE', 'k-elite'], shop: ['PEDDLER', 'k-shop'], rest: ['HEARTH', 'k-rest'], shrine: ['SHRINE', 'k-shrine'] };
 
@@ -37,21 +38,26 @@ export function renderMap(s) {
   const next = BOSS_GAUNTLET[ci + 1];
   const cards = (rm.choices ?? []).map((c, i) => {
     const [label, cls] = KIND[c.kind] ?? [String(c.kind).toUpperCase(), ''];
-    const ep = c.elitePreview;
-    const pas = ep && typeof ep === 'object' ? [ep.passive ?? ep.passiveTitle, ep.passiveText].filter(Boolean).join(': ') : '';
+    const ep = c.elitePreview && typeof c.elitePreview === 'object' ? c.elitePreview : null;
+    const pas = ep ? [ep.passiveTitle ?? ep.passive, ep.passiveText].filter(Boolean).join(': ') : '';
+    const info = ep
+      ? `<p class="card-rule"><b>${ep.maxHp ?? ep.hp} HP · ${ep.turns} TURNS${ep.baseShield ? ` · ${ep.baseShield} SHIELD` : ''}</b>${pas ? `<br>${esc(pas)}` : ''}</p>
+      <p class="card-ex">WIN: ${esc(String(c.subtitle ?? '').split(' · ')[0])} · DRAFT: 3 RELICS, ≥1 RARE+ · <b class="c-hp">A LOSS ENDS THE RUN</b></p>`
+      : `<p class="card-rule">${esc(c.subtitle)}</p><p class="card-ex">&nbsp;</p>`;
     return `<button type="button" class="card node-card ${cls}" data-action="route" data-node-id="${esc(c.id)}" data-fk="c${i + 1}">
-      <div class="node-ico">${pxIcon(c.kind, 60)}</div>
+      <div class="node-ico">${ep ? wardenImg(ep, 'node-w') : pxIcon(c.kind, 60)}</div>
       <span class="kind">${label}</span>
       <div class="card-name">${esc(c.title)}</div>
-      <p class="card-rule">${esc(c.subtitle)}</p>
-      <p class="card-ex">${ep ? `${pas ? `${esc(pas)} · ` : ''}<b class="c-hp">A LOSS ENDS THE RUN</b>` : '&nbsp;'}</p>
+      ${info}
       ${c.dangerTag ? `<span class="chip danger">${esc(c.dangerTag)}</span>` : ''}
       <div class="card-cue"><span>TRAVEL</span>${kc(i + 1)}</div>
     </button>`;
   }).join('');
+  const fin = next?.id === 'last_word' ? A.getWardenPreview(s.ascension ?? 0).find((w) => w.id === 'last_word') : null;
   return `<main class="screen map-screen">
     <div class="screen-head">${pxText(`CROSSROADS ${ci + 1}`, 4)}<span class="sub">${next ? `NEXT WARDEN · ACT ${next.roman} · ${esc(next.name)}` : 'THE FINAL ROAD'}</span>${emberBig(s)}</div>
     <section class="panel">${trail(s, ci)}</section>
+    ${fin ? `<p class="banner foreshadow">${pxIcon('skull', 20)} AHEAD: <b>${esc(fin.name)}</b> · ${fin.maxHp} HP · ${fin.turns} TURNS${fin.baseShield ? ` · ${fin.baseShield} SHIELD` : ''} · ${fin.track.map((t) => `T${t.turn} ${esc(t.label)}`).join(' · ')}${fin.passive ? ` · ${esc(fin.passive.label)}` : ''}</p>` : ''}
     ${feedback(s)}
     <section class="cards3">${cards || '<p class="dim">No paths…</p>'}</section>
     ${ownedStrip(s)}
@@ -63,15 +69,16 @@ export function renderShop(s) {
   const em = s.embers ?? 0;
   const full = s.relics.length >= (s.maxRelicSlots ?? 5);
   const items = shop.items.map((it, i) => {
-    const poor = !it.sold && em < it.cost;
+    const q = it.sold ? null : A.getShopQuote(s, it.slotId);
+    const poor = !!q && !q.affordable;
     const body = it.kind === 'gild'
       ? `<div class="node-ico"><span class="tile t1 demo">${pxText(it.letter ?? '?', 6, 't-let')}<span class="t-pts gild">+${it.bonus ?? 2}</span></span><span class="badge">GILD</span></div>
          <div class="card-name">GILD LETTER ${esc(it.letter ?? '')}</div><p class="card-rule">Permanently +${it.bonus ?? 2} pt to 2 copies of ${esc(it.letter ?? '')} in your bag.</p>`
       : `<div class="node-ico">${relicIcon(it.relic, 60)}<span class="badge k-${it.relic?.kind}">${esc(it.relic?.badge ?? '')}</span></div>
-         <div class="card-name">${esc(it.relic?.name ?? 'RELIC')}</div><div class="chips"><span class="chip rar">${(it.relic?.rarity ?? 'common').toUpperCase()}</span><span class="chip">${esc(it.relic?.tag ?? '')}</span></div><p class="card-rule">${esc(it.relic?.ruleShort ?? '')}</p>${full && !it.sold ? '<p class="card-ex c-gold">SLOTS FULL · BUYING ASKS YOU TO REPLACE A RELIC</p>' : ''}`;
-    return `<button type="button" class="card ware r-${it.relic?.rarity ?? 'gild'} ${it.sold ? 'sold' : ''} ${poor ? 'poor' : ''}" data-action="buy" data-slot="${esc(it.slotId)}" data-fk="c${i + 1}" ${it.sold ? 'disabled' : ''}>
+         <div class="card-name">${esc(it.relic?.name ?? 'RELIC')}</div><div class="chips"><span class="chip rar">${(it.relic?.rarity ?? 'common').toUpperCase()}</span><span class="chip">${esc(it.relic?.tag ?? '')}</span></div><p class="card-rule">${esc(it.relic?.ruleShort ?? '')}</p>${q?.needsReplace ?? (full && !it.sold) ? '<p class="card-ex c-gold">SLOTS FULL · BUYING ASKS YOU TO REPLACE A RELIC</p>' : ''}`;
+    return `<button type="button" class="card ware r-${it.relic?.rarity ?? 'gild'} ${it.sold ? 'sold' : ''} ${poor ? 'poor' : ''}" data-action="buy" data-slot="${esc(it.slotId)}" data-fk="c${i + 1}" ${it.sold ? 'disabled' : ''} ${poor ? 'aria-disabled="true"' : ''}>
       ${body}
-      <div class="card-cue"><span class="price">${pxIcon('coin', 20)}${it.sold ? 'SOLD' : it.cost}</span>${kc(i + 1)}</div>
+      <div class="card-cue"><span class="price">${pxIcon('coin', 20)}${it.sold ? 'SOLD' : q.cost ?? it.cost}${poor ? ` <em class="need">NEED ${q.shortBy} MORE</em>` : ''}</span>${kc(i + 1)}</div>
     </button>`;
   }).join('');
   return `<main class="screen shop-screen">
@@ -126,13 +133,22 @@ export function renderRelicReplace(s) {
   const inc = s.pendingRelicReplace;
   const src = s.pendingRelicSource;
   const shopBuy = src?.source === 'shop';
+  // New engine: nothing charged yet (tradeIn listed); old engine: cost already paid, dropping refunds the sell value.
+  const paid = shopBuy && !src.tradeIn;
+  const em = s.embers ?? 0;
+  const pill = (r) => {
+    const t = src?.tradeIn?.[r.id] ?? sellValue(r);
+    if (!shopBuy || src.cost == null) return `DROP +${t}`;
+    const net = src.cost - t;
+    return `PAY ${src.cost} − ${t} = ${net} · LEFT ${paid ? em + t : em - net}`;
+  };
   return `<div class="modal-back replace">
     <div class="modal panel" role="dialog" aria-modal="true" aria-label="Relic slots full">
-      <div class="modal-head">${pxText('SLOTS FULL', 3)}<span class="sub">CHOOSE A RELIC TO DROP (50% REFUND) OR ${shopBuy ? 'CANCEL THE PURCHASE' : 'DECLINE THE NEW ONE'}</span></div>
+      <div class="modal-head">${pxText('SLOTS FULL', 3)}<span class="sub">${shopBuy ? 'TRADE IN A RELIC FOR ITS SELL VALUE, OR CANCEL THE PURCHASE' : 'CHOOSE A RELIC TO DROP (50% REFUND) OR DECLINE THE NEW ONE'}</span></div>
       <div class="replace-grid">
         <div class="incoming"><span class="lbl">INCOMING</span>${relicCard(inc, 0, { action: 'noop', extra: 'tabindex="-1"', key: '★' })}</div>
-        <div class="drop-list">${s.relics.map((r, i) => `<button type="button" class="relic-row drop r-${r.rarity ?? 'common'}" data-action="replace-drop" data-relic-id="${esc(r.id)}" data-fk="d${i + 1}">${kc(i + 1)}${relicIcon(r)}<div class="rr-txt"><b>${esc(r.name)}</b><span>${esc(r.ruleShort)}</span></div><span class="rr-pill">DROP +${sellValue(r)}</span></button>`).join('')}
-          ${shopBuy ? `<button type="button" class="btn" data-action="replace-cancel" data-fk="d0">[ESC] CANCEL PURCHASE · REFUND${src.cost != null ? ` ${src.cost}` : ''}</button>` : '<button type="button" class="btn" data-action="replace-decline" data-fk="d0">[ESC] DECLINE · +25 EMBERS</button>'}
+        <div class="drop-list">${s.relics.map((r, i) => `<button type="button" class="relic-row drop r-${r.rarity ?? 'common'}" data-action="replace-drop" data-relic-id="${esc(r.id)}" data-fk="d${i + 1}">${kc(i + 1)}${relicIcon(r)}<div class="rr-txt"><b>${esc(r.name)}</b><span>${esc(r.ruleShort)}</span></div><span class="rr-pill">${pill(r)}</span></button>`).join('')}
+          ${shopBuy ? `<button type="button" class="btn" data-action="replace-cancel" data-fk="d0">[ESC] ${paid ? `CANCEL PURCHASE · REFUND${src.cost != null ? ` ${src.cost}` : ''}` : 'CANCEL · NOTHING CHARGED'}</button>` : '<button type="button" class="btn" data-action="replace-decline" data-fk="d0">[ESC] DECLINE · +25 EMBERS</button>'}
         </div>
       </div>
     </div>
