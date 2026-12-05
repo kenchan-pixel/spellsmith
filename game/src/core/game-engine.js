@@ -27,9 +27,9 @@
 import { BOSS_GAUNTLET, getBossIntent, getBossPassive, getBossTurnRules } from '../data/bosses.js';
 import { scaleEncounter, wardenTurnBudget } from '../data/ascension.js';
 import { HAND_SIZE, VOWELS } from '../data/letters.js';
-import { RELIC_CATALOG, STARTER_RELIC_IDS } from '../data/relics.js';
+import { RELIC_CATALOG, STARTER_KITS } from '../data/relics.js';
 import { computeSpellDamage, tilePoints } from './damage-formula.js';
-import { normalizeSeed } from './seeded-rng.js';
+import { createSeededRng, normalizeSeed } from './seeded-rng.js';
 import { createBattleBag, refillHandBalanced, reforgeTilesBalanced } from './tile-bag.js';
 import { buildRest, buildRouteMap, buildShop, buildShrine, RARITY_PRICE, scopedRng, unownedRelics } from './route-map.js';
 import { recordCompletedRun } from './records.js';
@@ -87,8 +87,13 @@ export function setRunAscension(state, level) {
   return createRunState(state.seed, state.lexicon, level);
 }
 
+/** The seed-chosen starter kit (same kit for a seed on every difficulty). */
+export function starterKitFor(state) {
+  return STARTER_KITS[createSeededRng(`${state.seed}:starter`).int(STARTER_KITS.length)];
+}
+
 export function buildDraftChoices(state) {
-  if (!state.boss) return STARTER_RELIC_IDS.map((id) => RELIC_CATALOG[id]);
+  if (!state.boss) return starterKitFor(state).relicIds.map((id) => RELIC_CATALOG[id]);
   const elite = state.boss.isElite;
   const pool = unownedRelics(state, scopedRng(state, `${elite ? 'elite-draft' : 'draft'}:${state.actIndex}`));
   const tags = new Set(state.relics.map(({ tag }) => tag));
@@ -107,9 +112,11 @@ export function buildDraftChoices(state) {
 
 export function enterStarterDraft(state) {
   if (state.phase !== 'title') return state;
+  const kit = starterKitFor(state);
   return {
     ...state, phase: 'draft', draftOffers: buildDraftChoices(state),
-    draftTitle: 'CHOOSE YOUR STARTER RELIC', draftSubtitle: 'SELECT 1 OF 3 FORGE RELICS TO BEGIN ACT I',
+    draftTitle: 'CHOOSE YOUR STARTER RELIC',
+    draftSubtitle: `STARTER KIT: ${kit.name} (${STARTER_KITS.indexOf(kit) + 1}/${STARTER_KITS.length}, SET BY SEED) · SELECT 1 OF 3 TO BEGIN ACT I`,
   };
 }
 

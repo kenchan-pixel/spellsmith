@@ -1,4 +1,14 @@
-export const STARTER_RELIC_IDS = ['prefix_anvil', 'echo_rune', 'pure_forge'];
+/** Curated opening trios: each offers three different build directions; the run seed picks one kit. */
+export const STARTER_KITS = [
+  { id: 'classic', name: 'CLASSIC FORGE', relicIds: ['prefix_anvil', 'echo_rune', 'pure_forge'] },
+  { id: 'patient', name: 'PATIENT SMITH', relicIds: ['quench_oil', 'final_strike', 'longbow_seal'] },
+  { id: 'gold', name: 'GOLD RUSH', relicIds: ['alchemist_gem', 'obsidian_skull', 'miser_purse'] },
+  { id: 'rhythm', name: 'RHYTHM & RUNES', relicIds: ['cadence_bell', 'ember_tongs', 'feather_quill'] },
+  { id: 'gem', name: 'GEMCUTTER', relicIds: ['gilded_die', 'pure_forge', 'twin_tongs'] },
+  { id: 'twin', name: 'TWIN FORGE', relicIds: ['echo_rune', 'twin_runes', 'runesmith_scroll'] },
+];
+/** Every relic that can appear in some starter kit. */
+export const STARTER_RELIC_IDS = [...new Set(STARTER_KITS.flatMap(({ relicIds }) => relicIds))];
 
 const relics = [
   ["prefix_anvil", "Prefix Anvil", "add", "common", "+6 / +18", "AFFIX", "scroll", "+6, or +18 with RE- UN- EX- DE- IN- DIS- PRE- PRO- OVER- OUT- (2+ stem)", "RESTORE", "[RE]STORE → +18 DMG"],

@@ -75,7 +75,9 @@ function renderSide(state, ev, tut = '') {
     const pill = a ? `+${a.amount}` : m ? m.pill : r.badge;
     return `<div class="relic-row r-${r.rarity ?? 'common'} ${m ? m.cls : a ? 'lit' : ''}" data-relic-id="${esc(r.id)}" ${tipAttr(r)}>${relicIcon(r)}<div class="rr-txt"><b>${esc(r.name)}</b><span>${esc(r.ruleShort)}</span></div><span class="rr-pill">${esc(pill)}</span></div>`;
   }).join('');
-  const log = state.forgeLog.length
+  // A replayed tutorial bubble beside 4-5 relics would push the log out of the fixed-height panel.
+  const crowded = Boolean(tut) && state.relics.length >= 4;
+  const log = crowded ? '' : state.forgeLog.length
     ? state.forgeLog.slice(0, 2).map((it) => {
         const tag = it.pierced ? '<em class="c-pierce">PIERCE</em>' : it.hexSuppressed ? '<em class="c-hex">HEXED</em>' : it.shieldBlocked > 0 ? `(${it.shieldBlocked} SHD)` : '';
         return `<div class="log-item"><span>T${it.turn} "${esc(it.word)}" ${tag}</span><b>${it.damage} DMG · ${it.hpBefore}→${it.hpAfter}</b></div>`;
@@ -83,10 +85,10 @@ function renderSide(state, ev, tut = '') {
     : '<div class="log-item dim"><span>No spells cast in this fight yet</span></div>';
   return `<aside class="panel side" aria-label="Relics and forge log">
     <div class="sec"><span>RELICS ${state.relics.length}/${max}</span><span>+ADD THEN ×MULT</span></div>
-    <div class="relic-list n${max}">${rows}</div>
+    <div class="relic-list n${max}${crowded ? ' tight' : ''}">${rows}</div>
     ${tut}
-    <div class="sec"><span>FORGE LOG</span></div>
-    ${log}
+    ${crowded ? '' : `<div class="sec"><span>FORGE LOG</span></div>
+    ${log}`}
   </aside>`;
 }
 
@@ -135,17 +137,18 @@ function renderAnvil(state, ev, pred, rc) {
     strip = `<div class="formula ${ev.reasonCode === 'NOT_IN_LEXICON' ? 'invalid' : ev.reasonCode === 'LOCKED_TILE' ? 'frost' : ''}">${esc(ev.reasonText)}</div>`;
   } else {
     const p = [`<span class="f base">LETTERS ${ev.base}</span>`];
-    for (const a of ev.additives) p.push(`<span class="f add">+${a.amount} ${esc(a.name)}</span>`);
+    for (const a of ev.additives) p.push(`<span class="f add" title="+${a.amount} ${esc(a.name)}">+${a.amount} ${esc(a.name)}</span>`);
     for (const m of ev.multipliers) {
       const t = multTag(m, ev);
-      p.push(`<span class="f ${t.cls === 'lit' ? 'mult' : t.cls}">${t.text}</span>`);
+      p.push(`<span class="f ${t.cls === 'lit' ? 'mult' : t.cls}" title="${t.text}">${t.text}</span>`);
     }
     const mods = ev.bossModifiers ?? [];
-    for (const w of mods) p.push(`<span class="f warn">${esc(w.text ?? '')}</span>`);
+    for (const w of mods) p.push(`<span class="f warn" title="${esc(w.text ?? '')}">${esc(w.text ?? '')}</span>`);
     if (ev.pierced) p.push(`<span class="f pierce">⚡ PIERCE −0 SHIELD</span>`);
     else if (ev.effectiveShield > 0) p.push(`<span class="f">−${ev.effectiveShield} SHIELD</span>`);
     p.push(`<span class="f total">= ${ev.finalDamage} DMG${ev.isLethal ? ' ☠' : ''}</span>`);
-    strip = `<div class="formula">${p.join('<i class="op"></i>')}</div>`;
+    // One line always: chips shrink (names ellipsize, full text in title) and dense casts use a smaller font.
+    strip = `<div class="formula calc${p.length > 6 ? ' dense' : ''}">${p.join('<i class="op"></i>')}</div>`;
   }
   const need = turnRules.shield > 0 ? turnRules.pierceMinLen || 0 : 0;
   const have = Math.min(tiles.length, need);

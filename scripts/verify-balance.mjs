@@ -14,7 +14,7 @@ import { scaleEncounter } from '../game/src/data/ascension.js';
 import { BOSS_GAUNTLET, getBossTurnRules } from '../game/src/data/bosses.js';
 import { ELITES, eliteAtCrossroads } from '../game/src/data/elites.js';
 import { LETTER_POINTS, VOWELS } from '../game/src/data/letters.js';
-import { RELIC_CATALOG, STARTER_RELIC_IDS } from '../game/src/data/relics.js';
+import { RELIC_CATALOG, STARTER_KITS, STARTER_RELIC_IDS } from '../game/src/data/relics.js';
 import { buildLexicon } from '../game/src/lexicon/lexicon.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -42,6 +42,8 @@ const damageValue = {
   miser_purse: 8, ward_key: 3, seer_eye: 10,
 };
 const rating = (relic) => damageValue[relic.id];
+/** Take a specific starter relic regardless of which kit the seed rolled (fixture setup). */
+const takeStarter = (draft, id) => game.chooseDraftRelic({ ...draft, draftOffers: [RELIC_CATALOG[id]] }, id);
 const bestRelic = (offers) => [...offers].sort((a, b) => rating(b) - rating(a))[0];
 const worstRelic = (owned) => [...owned].sort((a, b) => rating(a) - rating(b))[0];
 
@@ -114,7 +116,29 @@ function verifyContract() {
   const title = game.createRunState('CONTRACT', lexicon);
   for (let level = -1; level <= 5; level++) assert.equal(game.setRunAscension(title, level).ascension, level);
   assert.deepEqual([-1, 0, 2, 3, 5].map(game.sparkQuota), [3, 1, 1, 0, 0]);
-  const storyBattle = game.chooseDraftRelic(game.enterStarterDraft(game.setRunAscension(title, -1)), 'echo_rune');
+  // Starter kits: curated trios, deterministic per seed (same kit on every difficulty), all kits reachable.
+  assert.equal(STARTER_KITS.length, 6);
+  for (const kit of STARTER_KITS) {
+    assert.equal(new Set(kit.relicIds).size, 3, kit.id);
+    const offers = kit.relicIds.map((id) => RELIC_CATALOG[id]);
+    assert(offers.every(Boolean), kit.id);
+    assert.equal(new Set(offers.map(({ tag }) => tag)).size, 3, `${kit.id} tags`);
+    assert(offers.filter(({ rarity }) => rarity === 'legendary').length <= 1, kit.id);
+    assert(offers.some(({ kind }) => kind !== 'mult'), kit.id);
+  }
+  const kitSeen = new Set();
+  for (let i = 0; i < 200; i++) {
+    const draft = game.enterStarterDraft(game.createRunState(`KIT-${i}`, lexicon));
+    const kit = game.starterKitFor(draft);
+    assert.deepEqual(draft.draftOffers.map(({ id }) => id), kit.relicIds);
+    assert(draft.draftSubtitle.includes(kit.name));
+    assert.deepEqual(game.enterStarterDraft(game.setRunAscension(game.createRunState(`KIT-${i}`, lexicon), 5))
+      .draftOffers.map(({ id }) => id), kit.relicIds);
+    kitSeen.add(kit.id);
+  }
+  assert.equal(kitSeen.size, STARTER_KITS.length);
+  const storyDraft = game.enterStarterDraft(game.setRunAscension(title, -1));
+  const storyBattle = game.chooseDraftRelic(storyDraft, storyDraft.draftOffers[0].id);
   assert.equal(storyBattle.reforgesMax, 3);
   assert.equal(storyBattle.spark.max, 3);
   const insight = game.getRackInsight(storyBattle);
@@ -169,7 +193,7 @@ function verifyContract() {
   assert.equal(silenceSpark.spark.left, silenceState.spark.left);
   assert.match(silenceSpark.feedback?.text ?? '', /NO DAMAGING COMMON WORD/);
   const draft = game.enterStarterDraft(title);
-  const battle = game.chooseDraftRelic(draft, 'pure_forge');
+  const battle = takeStarter(draft, 'pure_forge');
   const shuffled = game.shuffleRackOrder(battle);
   const before = JSON.stringify(battle.hand);
   const forge = (state, word) => [...word].reduce(game.forgeTileByLetter, state);
@@ -206,7 +230,7 @@ function verifyContract() {
   assert.equal(sparse.turn, 2);
   assert(sparse.hand.every((tile) => tile === null));
   const scrapDraft = game.enterStarterDraft(game.createRunState('R2-SCRAP-1', lexicon));
-  let scrapFight = game.chooseDraftRelic(scrapDraft, 'pure_forge');
+  let scrapFight = takeStarter(scrapDraft, 'pure_forge');
   for (const word of ['TAXIMEN', 'GANOFS']) scrapFight = game.castForgedWord(forge(scrapFight, word));
   const scrapMap = game.chooseDraftRelic(scrapFight, 'vowel_spark');
   const scrapRest = game.chooseRouteNode(scrapMap, scrapMap.routeMap.choices.find(({ kind }) => kind === 'rest').id);
@@ -448,7 +472,11 @@ function advance(state, visits, boons, { starter, forceBoon, vocabulary }) {
       assert(state.draftOffers.filter(({ rarity }) => rarity === 'legendary').length <= 1);
       assert(state.draftOffers.some(({ kind }) => kind !== 'mult'));
       if (state.boss?.isElite) assert(state.draftOffers.some(({ rarity }) => rarity !== 'common'));
-      if (!state.boss) return game.chooseDraftRelic(state, starter ?? bestRelic(state.draftOffers).id);
+      if (!state.boss) {
+        // A forced --starter replaces the seed's kit so every starter relic can be measured on the same seeds.
+        if (starter) return takeStarter(state, starter);
+        return game.chooseDraftRelic(state, bestRelic(state.draftOffers).id);
+      }
       const rng = scopedRng(state, `bot-draft:${state.boss.id}:${state.actIndex}`);
       const pick = rng.int(10) === 0 ? state.draftOffers[rng.int(state.draftOffers.length)] : bestRelic(state.draftOffers);
       return game.chooseDraftRelic(state, pick.id);

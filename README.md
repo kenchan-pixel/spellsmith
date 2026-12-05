@@ -26,6 +26,7 @@ Then open `http://127.0.0.1:4173/` (or jump straight to a deterministic run seed
 
 ## Core Rules & Controls
 
+- **Starter Kits** — Each seed deals one of six curated three-relic kits (e.g. CLASSIC FORGE, GOLD RUSH, TWIN FORGE). Every kit offers three different build directions; pick 1 of 3 to begin Act I.
 - **Carry-Over Forge Rack** — Spend tiles from a nine-tile rack. Unused tiles become Tempered after a turn and can trigger carryover relics.
 - **Anti-Brick Guarantees**: Every refill aims for 3–5 vowels (`A, E, I, O, U`), keeps 2+ vowels usable next turn despite Warden vowel locks, and pairs `Q` with `U`.
 - **Scrap** — Spend 1 turn for 0 DMG during battle outside Reforge mode, even with a playable word or Reforge charges left. Scrap replaces the anvil tiles, or up to four unlocked tiles if the anvil is empty. The preview includes extra tiles displaced to balance the refill. The final turn ends the fight without a redraw.
