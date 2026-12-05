@@ -1,0 +1,134 @@
+/**
+ * Between-Warden screens: route map, peddler shop, hearth, shrine and relic-replace prompt.
+ */
+
+import { BOSS_GAUNTLET } from '../data/bosses.js';
+import { pxIcon } from './icons.js';
+import { pxText } from './pixel-sprites.js';
+import { esc, kc, relicCard, sellValue } from './render.js';
+
+const KIND = { elite: ['ELITE', 'k-elite'], shop: ['PEDDLER', 'k-shop'], rest: ['HEARTH', 'k-rest'], shrine: ['SHRINE', 'k-shrine'] };
+
+const feedback = (s) => (s.feedback?.text ? `<p class="banner ${s.feedback.kind ?? ''}">${esc(s.feedback.text)}</p>` : '');
+const ownedStrip = (s, sell = false) =>
+  `<div class="owned-strip"><span class="lbl">RELICS ${s.relics.length}/${s.maxRelicSlots ?? 5}</span>${s.relics
+    .map((r) => (sell
+      ? `<button type="button" class="chip sell" data-action="sell" data-relic-id="${esc(r.id)}" title="Sell ${esc(r.name)}">${pxIcon(r.icon, 20)}${esc(r.name)} <b>SELL +${sellValue(r)}</b></button>`
+      : `<span class="chip" title="${esc(r.ruleShort)}">${pxIcon(r.icon, 20)}${esc(r.name)}</span>`))
+    .join('')}</div>`;
+
+const emberBig = (s) => `<span class="embers big">${pxIcon('flame', 30)}<b>${s.embers ?? 0}</b> EMBERS</span>`;
+
+function trail(s, ci) {
+  const visited = s.routeMap?.visited ?? [];
+  return `<div class="trailmap" aria-hidden="true">${BOSS_GAUNTLET.map((b, i) => {
+    const done = i <= ci;
+    const v = visited.find((x) => x.crossroadsIndex === i);
+    const cross = i < BOSS_GAUNTLET.length - 1
+      ? `<i class="path ${i < ci ? 'lit' : ''}"></i><span class="xnode ${i === ci ? 'here' : v ? 'seen' : ''}">${i === ci ? pxIcon('flame', 30) : v ? pxIcon(v.kind, 20) : '◆'}</span><i class="path ${i < ci ? 'lit' : ''}"></i>`
+      : '';
+    return `<span class="fort ${done ? 'done' : ''}">${pxIcon('fort', 40)}<b>${b.roman}</b><small>${esc(b.name.replace(/^THE /, ''))}</small></span>${cross}`;
+  }).join('')}</div>`;
+}
+
+export function renderMap(s) {
+  const rm = s.routeMap ?? {};
+  const ci = rm.crossroadsIndex ?? 0;
+  const next = BOSS_GAUNTLET[ci + 1];
+  const cards = (rm.choices ?? []).map((c, i) => {
+    const [label, cls] = KIND[c.kind] ?? [String(c.kind).toUpperCase(), ''];
+    const ep = c.elitePreview;
+    const epTxt = ep ? (typeof ep === 'string' ? ep : `${ep.name ?? ''}${ep.maxHp ?? ep.hp ? ` · ${ep.maxHp ?? ep.hp} HP` : ''}${ep.turns ? ` · ${ep.turns}T` : ''}${ep.passive ? ` · ${ep.passive}` : ''}`) : '';
+    return `<button type="button" class="card node-card ${cls}" data-action="route" data-node-id="${esc(c.id)}" data-fk="c${i + 1}">
+      <div class="node-ico">${pxIcon(c.kind, 60)}</div>
+      <span class="kind">${label}</span>
+      <div class="card-name">${esc(c.title)}</div>
+      <p class="card-rule">${esc(c.subtitle)}</p>
+      ${epTxt ? `<p class="card-ex">${esc(epTxt)}</p>` : ''}
+      ${c.dangerTag ? `<span class="chip danger">${esc(c.dangerTag)}</span>` : ''}
+      <div class="card-cue"><span>TRAVEL</span>${kc(i + 1)}</div>
+    </button>`;
+  }).join('');
+  return `<main class="screen map-screen">
+    <div class="screen-head">${pxText(`CROSSROADS ${ci + 1}`, 4)}<span class="sub">${next ? `NEXT WARDEN · ACT ${next.roman} · ${esc(next.name)}` : 'THE FINAL ROAD'}</span>${emberBig(s)}</div>
+    <section class="panel">${trail(s, ci)}</section>
+    ${feedback(s)}
+    <section class="cards3">${cards || '<p class="dim">No paths…</p>'}</section>
+    ${ownedStrip(s)}
+  </main>`;
+}
+
+export function renderShop(s) {
+  const shop = s.shop ?? { items: [], rerollCost: 15 };
+  const em = s.embers ?? 0;
+  const items = shop.items.map((it, i) => {
+    const poor = !it.sold && em < it.cost;
+    const body = it.kind === 'gild'
+      ? `<div class="node-ico"><span class="tile t1 demo">${pxText(it.letter ?? '?', 6, 't-let')}<span class="t-pts gild">+${it.bonus ?? 2}</span></span><span class="badge">GILD</span></div>
+         <div class="card-name">GILD LETTER ${esc(it.letter ?? '')}</div><p class="card-rule">Permanently +${it.bonus ?? 2} pt to 2 copies of ${esc(it.letter ?? '')} in your bag.</p>`
+      : `<div class="node-ico">${pxIcon(it.relic?.icon, 60)}<span class="badge k-${it.relic?.kind}">${esc(it.relic?.badge ?? '')}</span></div>
+         <div class="card-name">${esc(it.relic?.name ?? 'RELIC')}</div><div class="chips"><span class="chip rar">${(it.relic?.rarity ?? 'common').toUpperCase()}</span><span class="chip">${esc(it.relic?.tag ?? '')}</span></div><p class="card-rule">${esc(it.relic?.ruleShort ?? '')}</p>`;
+    return `<button type="button" class="card ware r-${it.relic?.rarity ?? 'gild'} ${it.sold ? 'sold' : ''} ${poor ? 'poor' : ''}" data-action="buy" data-slot="${esc(it.slotId)}" data-fk="c${i + 1}" ${it.sold ? 'disabled' : ''}>
+      ${body}
+      <div class="card-cue"><span class="price">${pxIcon('coin', 20)}${it.sold ? 'SOLD' : it.cost}</span>${kc(i + 1)}</div>
+    </button>`;
+  }).join('');
+  return `<main class="screen shop-screen">
+    <div class="screen-head">${pxIcon('coin', 40)}${pxText('THE PEDDLER', 4)}<span class="sub">BUY · GILD · SELL — MIND YOUR EMBERS</span>${emberBig(s)}</div>
+    ${feedback(s)}
+    <section class="wares n${shop.items.length}">${items}</section>
+    ${ownedStrip(s, true)}
+    <div class="sum-actions">
+      <button type="button" class="btn" data-action="reroll" ${em < shop.rerollCost ? 'disabled' : ''}>[R] REROLL · ${shop.rerollCost}</button>
+      <button type="button" class="btn cta" data-action="leave-shop">[ESC] LEAVE SHOP →</button>
+    </div>
+  </main>`;
+}
+
+const OPT_ICON = { bellows: 'flame', temper: 'hammer', embers: 'coin', transmute: 'mirror', gold_vein: 'gem', pass: 'feather' };
+function optionCards(opts, action) {
+  return opts.map((o, i) => `<button type="button" class="card opt-card" data-action="${action}" data-opt="${esc(o.id)}" ${o.letter ? `data-letter="${esc(o.letter)}"` : ''} data-fk="c${i + 1}">
+      <div class="node-ico">${o.letter ? `<span class="tile t1 demo">${pxText(o.letter, 6, 't-let')}<span class="t-pts gild">+1</span></span>` : pxIcon(OPT_ICON[o.id] ?? o.id, 60)}</div>
+      <div class="card-name">${esc(o.title)}</div>
+      <p class="card-rule">${esc(o.detail)}</p>
+      <div class="card-cue"><span>CHOOSE</span>${kc(i + 1)}</div>
+    </button>`).join('');
+}
+
+export function renderRest(s) {
+  return `<main class="screen rest-screen">
+    <div class="screen-head">${pxIcon('flame', 40)}${pxText('THE HEARTH', 4)}<span class="sub">REST BY THE FIRE · PICK ONE FREE BOON</span>${emberBig(s)}</div>
+    ${feedback(s)}
+    <section class="cards3">${optionCards(s.rest?.options ?? [], 'rest')}</section>
+    ${ownedStrip(s)}
+  </main>`;
+}
+
+export function renderShrine(s, flags = {}) {
+  const picking = flags.shrinePick;
+  const body = picking
+    ? `<p class="banner">TRANSMUTE · CHOOSE A RELIC TO OFFER (it becomes a random higher-rarity relic) — [ESC] BACK</p>
+       <section class="cards3 wrap">${s.relics.map((r, i) => relicCard(r, i, { action: 'shrine-relic', fk: `c${i + 1}` })).join('')}</section>`
+    : `<section class="cards3">${optionCards(s.shrine?.options ?? [], 'shrine')}</section>`;
+  return `<main class="screen shrine-screen">
+    <div class="screen-head">${pxIcon('eye', 40)}${pxText('RUNIC SHRINE', 4)}<span class="sub">THE RUNES OFFER A GAMBLE</span>${emberBig(s)}</div>
+    ${feedback(s)}
+    ${body}
+    ${picking ? '' : ownedStrip(s)}
+  </main>`;
+}
+
+export function renderRelicReplace(s) {
+  const inc = s.pendingRelicReplace;
+  return `<div class="modal-back replace">
+    <div class="modal panel" role="dialog" aria-modal="true" aria-label="Relic slots full">
+      <div class="modal-head">${pxText('SLOTS FULL', 3)}<span class="sub">CHOOSE A RELIC TO DROP (50% REFUND) OR DECLINE THE NEW ONE</span></div>
+      <div class="replace-grid">
+        <div class="incoming"><span class="lbl">INCOMING</span>${relicCard(inc, 0, { action: 'noop', extra: 'tabindex="-1"', key: '★' })}</div>
+        <div class="drop-list">${s.relics.map((r, i) => `<button type="button" class="relic-row drop r-${r.rarity ?? 'common'}" data-action="replace-drop" data-relic-id="${esc(r.id)}" data-fk="d${i + 1}">${kc(i + 1)}${pxIcon(r.icon, 20)}<div class="rr-txt"><b>${esc(r.name)}</b><span>${esc(r.ruleShort)}</span></div><span class="rr-pill">DROP +${sellValue(r)}</span></button>`).join('')}
+          <button type="button" class="btn" data-action="replace-decline" data-fk="d0">[ESC] DECLINE · +25 EMBERS</button>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}

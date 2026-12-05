@@ -1,297 +1,255 @@
 /**
- * Keyboard & mouse input controller binding player actions to pure engine transitions.
+ * Keyboard & mouse controller: maps input to engine actions (via actions.js) and fires presentational FX hooks.
  */
 
-import {
-  castForgedWord,
-  chooseDraftRelic,
-  clearAnvilTiles,
-  commitReforgeSwap,
-  enterStarterDraft,
-  evaluateCurrentAnvil,
-  forgeTileByLetter,
-  forgeTileByRackIndex,
-  hasAnyPlayableWord,
-  popLastForgedTile,
-  scrapTurnFallback,
-  shuffleRackOrder,
-  toggleReforgeCandidate,
-  toggleReforgeMode,
-  unforgeTileAt,
-} from '../core/game-engine.js';
+import * as A from './actions.js';
 import { getDailySeedCode, normalizeSeed, randomSeedCode } from '../core/seeded-rng.js';
+import { finishTutorial } from './tutorial.js';
 
-/** Attach unified click, contextmenu, and keyboard handlers for #app. */
-export function bindGameControls({ rootEl, getState, setState, getFlags, setFlags, restartRun, audio }) {
-  function handleCast() {
-    const prev = getState();
-    const evalBefore = evaluateCurrentAnvil(prev);
-    const next = castForgedWord(prev);
-    if (next === prev) return;
-    setState(next);
-    if (next.boss && prev.boss && next.boss.hp < prev.boss.hp) {
-      audio.playCast(evalBefore?.pierced, next.boss.hp <= 0);
-    } else if (next.feedback?.kind === 'error' || next.feedback?.kind === 'frost') {
-      audio.playInvalid();
-    }
+const rectOf = (root, sel) => root.querySelector(sel)?.getBoundingClientRect() ?? null;
+
+/** New RUST/HEX/LOCK states that appeared on tiles between two battle states (fallback for lastCastMeta.hazardsHit). */
+function diffHazards(prev, next) {
+  if (prev.phase !== 'battle' || next.phase !== 'battle' || next.turn === prev.turn || next.actIndex !== prev.actIndex) return [];
+  const before = new Map(prev.hand.filter(Boolean).map((t) => [t.id, t]));
+  const out = { rust: [], hex: [], lock: [] };
+  for (const t of next.hand) {
+    if (!t) continue;
+    const b = before.get(t.id);
+    if (t.rusted && b && !b.rusted) out.rust.push(t.letter);
+    if (t.hexed && b && !b.hexed) out.hex.push(t.letter);
+    if (t.locked && !b?.locked) out.lock.push(t.letter);
+  }
+  return Object.entries(out).filter(([, l]) => l.length).map(([kind, letters]) => ({ kind, letters }));
+}
+
+export function bindGameControls({ rootEl, getState, setState, getFlags, setFlags, restartRun, audio, fx, setAscension }) {
+  const startRun = () => {
+    const input = rootEl.querySelector('#seed-input');
+    audio.playDraft();
+    setState(restartRun(normalizeSeed(input ? input.value : getState().seed), 'draft', true));
+  };
+
+  function afterTurn(prev, next, castHazards) {
+    const hz = castHazards?.length ? castHazards : diffHazards(prev, next);
+    if (hz.length && next.phase === 'battle') setTimeout(() => fx.onHazard(hz, rectOf(rootEl, '.stage-frame')), 260);
   }
 
-  rootEl.addEventListener('click', (event) => {
-    const target = event.target.closest('[data-action]');
-    if (!target) return;
-    const action = target.dataset.action;
-    const state = getState();
-    const flags = getFlags();
+  function forgeResult(prev, next) {
+    setState(next);
+    if (next.anvilRackIndices.length > prev.anvilRackIndices.length) {
+      const idx = next.anvilRackIndices.at(-1);
+      audio.playSelect(next.anvilRackIndices.length - 1);
+      fx.onTileForge(idx, next.hand[idx], next.anvilRackIndices.length, rectOf(rootEl, '.anvil-tiles .tile:last-child'));
+    } else if (next.anvilRackIndices.length < prev.anvilRackIndices.length) audio.playReturn();
+    else if (next.feedback && next.feedback !== prev.feedback) fx.onInvalid(rootEl.querySelector('.anvil-panel'));
+  }
 
-    if (action === 'toggle-rules') {
-      setFlags({ ...flags, showRules: !flags.showRules });
+  function handleCast() {
+    const prev = getState();
+    const ev = A.evaluateCurrentAnvil(prev);
+    const bossRect = rectOf(rootEl, '.stage-frame');
+    const stageRect = rectOf(rootEl, '.warden-cv');
+    const anvilRect = rectOf(rootEl, '.anvil-panel');
+    const relicRects = new Map([...rootEl.querySelectorAll('.side [data-relic-id]')].map((el) => [el.dataset.relicId, el.getBoundingClientRect()]));
+    const next = A.castForgedWord(prev);
+    if (next === prev) return;
+    setState(next);
+    const engineMeta = next.lastCastMeta && next.lastCastMeta !== prev.lastCastMeta ? next.lastCastMeta : null;
+    const casted = engineMeta || next.turn !== prev.turn || next.phase !== prev.phase || next.forgeLog !== prev.forgeLog || next.boss?.hp !== prev.boss?.hp;
+    if (!casted) {
+      fx.onInvalid(rootEl.querySelector('.anvil-panel'));
       return;
     }
-    if (action === 'close-rules') {
-      if (event.target === target || target.tagName === 'BUTTON') {
-        setFlags({ ...flags, showRules: false });
-      }
-      return;
-    }
-    if (action === 'toggle-sfx') {
-      audio.toggleMute();
-      setState({ ...state });
-      return;
-    }
-    if (action === 'random-seed') {
-      const code = randomSeedCode();
-      restartRun(code, 'title');
-      return;
-    }
-    if (action === 'daily-seed') {
-      const code = getDailySeedCode();
-      restartRun(code, 'title');
-      return;
-    }
-    if (action === 'enter-forge') {
-      const input = rootEl.querySelector('#seed-input');
-      const seedVal = normalizeSeed(input ? input.value : state.seed);
-      const fresh = restartRun(seedVal, 'draft', true);
-      audio.playDraft();
-      setState(fresh);
-      return;
-    }
-    if (action === 'restart-seed') {
-      restartRun(randomSeedCode(), 'draft');
-      audio.playDraft();
-      return;
-    }
-    if (action === 'new-run') {
-      restartRun(randomSeedCode(), 'draft');
-      audio.playDraft();
-      return;
-    }
-    if (action === 'replay-seed') {
-      restartRun(state.seed, 'draft');
-      audio.playDraft();
-      return;
-    }
-    if (action === 'go-title') {
-      restartRun(state.seed, 'title');
-      return;
-    }
-    if (action === 'pick-relic') {
-      const next = chooseDraftRelic(state, target.dataset.relicId);
-      audio.playDraft();
-      setState(next);
-      return;
-    }
-    if (action === 'forge-rack') {
-      const idx = Number(target.dataset.index);
-      const next = forgeTileByRackIndex(state, idx);
-      if (next.anvilRackIndices.length > state.anvilRackIndices.length) {
-        audio.playSelect(next.anvilRackIndices.length - 1);
-      } else if (next.feedback?.kind === 'frost') {
-        audio.playInvalid();
-      } else {
-        audio.playReturn();
-      }
-      setState(next);
-      return;
-    }
-    if (action === 'unforge-pos') {
-      const pos = Number(target.dataset.pos);
+    const gained = (next.embers ?? 0) - (prev.embers ?? 0);
+    const meta = engineMeta ?? {
+      word: ev.analysis?.word ?? '',
+      damage: ev.valid ? ev.finalDamage : 0,
+      pierced: ev.pierced,
+      isLethal: ev.isLethal,
+      isPalindrome: false,
+      effectiveMult: ev.effectiveMult,
+      triggers: [...ev.additives.map((a) => ({ relicId: a.id, label: `+${a.amount}` })), ...ev.multipliers.map((m) => ({ relicId: m.id, label: `×${m.factor}` }))],
+      hazardsHit: [],
+      embersEarned: gained > 0 ? gained : 0,
+    };
+    fx.onCast(meta, bossRect, { anvilRect, relicRects });
+    if (meta.isLethal || (prev.boss && prev.phase === 'battle' && next.phase !== 'battle')) setTimeout(() => fx.onBossDefeat(prev.boss, stageRect), 60);
+    else afterTurn(prev, next, meta.hazardsHit);
+  }
+
+  function pickChoice(n) {
+    const btn = rootEl.querySelector(`[data-fk="${n}"]`);
+    if (!btn || btn.disabled) return false;
+    if (document.activeElement === btn) btn.click();
+    else btn.focus();
+    return true;
+  }
+
+  function moveFocus(dir, prefix) {
+    const list = [...rootEl.querySelectorAll(`[data-fk^="${prefix}"]:not([disabled])`)];
+    if (!list.length) return;
+    const i = list.indexOf(document.activeElement);
+    list[(i + dir + list.length) % list.length].focus();
+  }
+
+  const CLICK = {
+    'toggle-rules': (s, f) => setFlags({ ...f, showRules: !f.showRules }),
+    'close-rules': (s, f, t, e) => (e.target === t || t.tagName === 'BUTTON') && setFlags({ ...f, showRules: false }),
+    'codex-tab': (s, f, t) => setFlags({ ...f, codexTab: t.dataset.tab }),
+    'toggle-sfx': (s) => (audio.toggleMute(), setState({ ...s })),
+    'random-seed': () => restartRun(randomSeedCode(), 'title'),
+    'daily-seed': () => restartRun(getDailySeedCode(), 'title'),
+    'enter-forge': startRun,
+    'restart-seed': () => (restartRun(randomSeedCode(), 'draft'), audio.playDraft()),
+    'new-run': () => (restartRun(randomSeedCode(), 'draft'), audio.playDraft()),
+    'replay-seed': (s) => (restartRun(s.seed, 'draft'), audio.playDraft()),
+    'go-title': (s) => restartRun(s.seed, 'title'),
+    'set-asc': (s, f, t) => (audio.playSelect(Number(t.dataset.asc)), setAscension(Number(t.dataset.asc))),
+    'pick-relic': (s, f, t) => (audio.playDraft(), setState(A.chooseDraftRelic(s, t.dataset.relicId))),
+    'forge-rack': (s, f, t) => forgeResult(s, A.forgeTileByRackIndex(s, Number(t.dataset.index))),
+    'unforge-pos': (s, f, t) => (audio.playReturn(), setState(A.unforgeTileAt(s, Number(t.dataset.pos)))),
+    shuffle: (s) => (audio.playShuffle(), setState(A.shuffleRackOrder(s))),
+    clear: (s) => (audio.playReturn(), setState(A.clearAnvilTiles(s))),
+    'toggle-reforge': (s) => setState(A.toggleReforgeMode(s)),
+    'confirm-reforge': (s) => (audio.playReforge(), setState(A.commitReforgeSwap(s))),
+    'cast-word': handleCast,
+    'scrap-turn': (s) => {
+      const next = A.scrapTurnFallback(s);
       audio.playReturn();
-      setState(unforgeTileAt(state, pos));
-      return;
-    }
-    if (action === 'shuffle') {
-      audio.playShuffle();
-      setState(shuffleRackOrder(state));
-      return;
-    }
-    if (action === 'clear') {
-      audio.playReturn();
-      setState(clearAnvilTiles(state));
-      return;
-    }
-    if (action === 'toggle-reforge') {
-      setState(toggleReforgeMode(state));
-      return;
-    }
-    if (action === 'confirm-reforge') {
-      const next = commitReforgeSwap(state);
+      setState(next);
+      afterTurn(s, next);
+    },
+    'tut-skip': (s, f) => (finishTutorial(), setFlags({ ...f })),
+    route: (s, f, t) => (audio.playDraft(), setState(A.chooseRouteNode(s, t.dataset.nodeId))),
+    buy: (s, f, t) => {
+      const rect = t.getBoundingClientRect();
+      const next = A.buyShopItem(s, t.dataset.slot);
+      setState(next);
+      if (next !== s && ((next.embers ?? 0) < (s.embers ?? 0) || next.pendingRelicReplace)) fx.onShopBuy(rect);
+      else fx.onInvalid(rootEl.querySelector('.wares'));
+    },
+    sell: (s, f, t) => {
+      const next = A.sellOwnedRelic(s, t.dataset.relicId);
+      if (next !== s) audio.playShopBuy();
+      setState(next);
+    },
+    reroll: (s) => (audio.playShuffle(), setState(A.rerollShop(s))),
+    'leave-shop': (s) => (audio.playDraft(), setState(A.leaveShop(s))),
+    rest: (s, f, t) => (audio.playReforge(), setState(A.chooseRestOption(s, t.dataset.opt, t.dataset.letter))),
+    shrine: (s, f, t) => {
+      if (t.dataset.opt === 'transmute' && s.relics.length) return setFlags({ ...f, shrinePick: true });
       audio.playReforge();
-      setState(next);
-      return;
-    }
-    if (action === 'cast-word') {
-      handleCast();
-      return;
-    }
-    if (action === 'scrap-turn') {
-      audio.playReturn();
-      setState(scrapTurnFallback(state));
-    }
+      setState(A.chooseShrineOption(s, t.dataset.opt));
+    },
+    'shrine-relic': (s, f, t) => {
+      flags_(f, { shrinePick: false });
+      audio.playReforge();
+      setState(A.chooseShrineOption(s, 'transmute', t.dataset.relicId));
+    },
+    'replace-drop': (s, f, t) => (audio.playShopBuy(), setState(A.resolveRelicReplace(s, t.dataset.relicId))),
+    'replace-decline': (s) => (audio.playReturn(), setState(A.resolveRelicReplace(s, null))),
+  };
+  // Update flags without an extra render (the following setState renders).
+  const flags_ = (f, patch) => Object.assign(f, patch);
+
+  rootEl.addEventListener('click', (event) => {
+    const t = event.target.closest('[data-action]');
+    if (!t || t.disabled) return;
+    CLICK[t.dataset.action]?.(getState(), getFlags(), t, event);
   });
 
   rootEl.addEventListener('contextmenu', (event) => {
-    const target = event.target.closest('[data-action="forge-rack"]');
-    if (!target) return;
+    const t = event.target.closest('[data-action="forge-rack"]');
+    if (!t) return;
     event.preventDefault();
-    const idx = Number(target.dataset.index);
     audio.playSelect(0);
-    setState(toggleReforgeCandidate(getState(), idx));
+    setState(A.toggleReforgeCandidate(getState(), Number(t.dataset.index)));
   });
 
   window.addEventListener('keydown', (event) => {
     const state = getState();
     const flags = getFlags();
-    const activeTag = document.activeElement?.tagName;
-    if (activeTag === 'INPUT' && event.key !== 'Enter') return;
+    const tag = document.activeElement?.tagName;
+    const key = event.key;
+    if (tag === 'INPUT' && key !== 'Enter') return;
     // A held Enter must not auto-confirm the 0-DMG warning or chain casts.
-    if (event.repeat && event.key === 'Enter') {
-      event.preventDefault();
-      return;
-    }
+    if (event.repeat && key === 'Enter') return event.preventDefault();
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const stop = () => event.preventDefault();
 
-    if (event.key === '?' || (event.key === '/' && event.shiftKey)) {
-      event.preventDefault();
-      setFlags({ ...flags, showRules: !flags.showRules });
-      return;
+    if (key === '?' || (key === '/' && event.shiftKey)) {
+      stop();
+      return setFlags({ ...flags, showRules: !flags.showRules });
     }
-
     if (flags.showRules) {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setFlags({ ...flags, showRules: false });
-      }
+      if (key === 'Escape') stop(), setFlags({ ...flags, showRules: false });
+      return;
+    }
+    if (state.pendingRelicReplace) {
+      if (/^[1-9]$/.test(key)) stop(), pickChoice(`d${key}`);
+      else if (key === 'Escape') stop(), CLICK['replace-decline'](state);
+      else if (key === 'ArrowDown' || key === 'ArrowRight') stop(), moveFocus(1, 'd');
+      else if (key === 'ArrowUp' || key === 'ArrowLeft') stop(), moveFocus(-1, 'd');
       return;
     }
 
-    if (state.phase === 'title') {
+    const phase = state.phase;
+    if (phase === 'title') {
       // Let a focused menu button (e.g. DAILY) handle its own Enter activation.
-      if (event.key === 'Enter' && activeTag !== 'BUTTON') {
-        event.preventDefault();
-        const input = rootEl.querySelector('#seed-input');
-        const seedVal = normalizeSeed(input ? input.value : state.seed);
-        const next = restartRun(seedVal, 'draft', true);
-        audio.playDraft();
+      if (key === 'Enter' && tag !== 'BUTTON') stop(), startRun();
+      else if (tag !== 'INPUT' && (key === 'ArrowLeft' || key === 'ArrowRight')) stop(), setAscension(Math.max(0, Math.min(5, (state.ascension ?? 0) + (key === 'ArrowRight' ? 1 : -1))));
+      else if (tag !== 'INPUT' && /^[0-5]$/.test(key)) stop(), setAscension(Number(key));
+      return;
+    }
+    if (phase === 'draft') {
+      const offer = /^[1-3]$/.test(key) && state.draftOffers?.[Number(key) - 1];
+      if (offer) stop(), CLICK['pick-relic'](state, flags, { dataset: { relicId: offer.id } });
+      return;
+    }
+    if (phase === 'map' || phase === 'shop' || phase === 'rest' || phase === 'shrine') {
+      if (/^[1-9]$/.test(key)) stop(), pickChoice(`c${key}`);
+      else if (key === 'ArrowRight' || key === 'ArrowDown') stop(), moveFocus(1, 'c');
+      else if (key === 'ArrowLeft' || key === 'ArrowUp') stop(), moveFocus(-1, 'c');
+      else if (phase === 'shop' && key.toLowerCase() === 'r') stop(), rootEl.querySelector('[data-action="reroll"]:not([disabled])')?.click();
+      else if (phase === 'shop' && (key === 'Escape' || key.toLowerCase() === 'l')) stop(), CLICK['leave-shop'](state);
+      else if (phase === 'shrine' && key === 'Escape' && flags.shrinePick) stop(), setFlags({ ...flags, shrinePick: false });
+      return;
+    }
+    if (phase === 'summary') {
+      if (key === 'Enter' && tag !== 'BUTTON') stop(), CLICK['new-run']();
+      else if (key.toLowerCase() === 'r') stop(), CLICK['replay-seed'](state);
+      else if (key.toLowerCase() === 't') stop(), CLICK['go-title'](state);
+      return;
+    }
+    if (phase !== 'battle') return;
+
+    if (key === 'Tab') return stop(), setState(A.toggleReforgeMode(state));
+    if (key === ' ') return stop(), CLICK.shuffle(state);
+    if (key === 'Escape') {
+      stop();
+      if (rootEl.querySelector('.tut')) return CLICK['tut-skip'](state, flags);
+      if (state.reforgeMode) return setState(A.toggleReforgeMode(state, false));
+      return CLICK.clear(state);
+    }
+    if (key === 'Backspace') return stop(), audio.playReturn(), setState(A.popLastForgedTile(state));
+    if (key === 'Enter') {
+      stop();
+      return state.reforgeMode ? CLICK['confirm-reforge'](state) : handleCast();
+    }
+    if (key === '0') {
+      if (!state.reforgeMode && (state.reforgesLeft === 0 || !A.hasAnyPlayableWord(state))) stop(), CLICK['scrap-turn'](state);
+      return;
+    }
+    if (/^[1-9]$/.test(key)) return stop(), forgeResult(state, A.forgeTileByRackIndex(state, Number(key) - 1));
+    if (/^[a-zA-Z]$/.test(key)) {
+      stop();
+      const next = A.forgeTileByLetter(state, key);
+      if (next.anvilRackIndices.length <= state.anvilRackIndices.length && next.feedback) {
         setState(next);
+        return fx.onInvalid(rootEl.querySelector('.anvil-panel'));
       }
-      return;
-    }
-
-    if (state.phase === 'draft') {
-      if (event.key === '1' || event.key === '2' || event.key === '3') {
-        const offer = state.draftOffers[Number(event.key) - 1];
-        if (offer) {
-          event.preventDefault();
-          audio.playDraft();
-          setState(chooseDraftRelic(state, offer.id));
-        }
-      }
-      return;
-    }
-
-    if (state.phase === 'summary') {
-      if (event.key === 'Enter' && activeTag !== 'BUTTON') {
-        event.preventDefault();
-        audio.playDraft();
-        restartRun(randomSeedCode(), 'draft');
-      } else if (event.key.toLowerCase() === 'r') {
-        event.preventDefault();
-        audio.playDraft();
-        restartRun(state.seed, 'draft');
-      } else if (event.key.toLowerCase() === 't') {
-        event.preventDefault();
-        restartRun(state.seed, 'title');
-      }
-      return;
-    }
-
-    // Battle keyboard shortcuts.
-    if (event.key === 'Tab') {
-      event.preventDefault();
-      setState(toggleReforgeMode(state));
-      return;
-    }
-    if (event.key === ' ') {
-      event.preventDefault();
-      audio.playShuffle();
-      setState(shuffleRackOrder(state));
-      return;
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      if (state.reforgeMode) setState(toggleReforgeMode(state, false));
-      else {
-        audio.playReturn();
-        setState(clearAnvilTiles(state));
-      }
-      return;
-    }
-    if (event.key === 'Backspace') {
-      event.preventDefault();
-      audio.playReturn();
-      setState(popLastForgedTile(state));
-      return;
-    }
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      if (state.reforgeMode) {
-        const next = commitReforgeSwap(state);
-        audio.playReforge();
-        setState(next);
-      } else {
-        handleCast();
-      }
-      return;
-    }
-    if (event.key === '0') {
-      if (!state.reforgeMode && (state.reforgesLeft === 0 || !hasAnyPlayableWord(state))) {
-        event.preventDefault();
-        audio.playReturn();
-        setState(scrapTurnFallback(state));
-      }
-      return;
-    }
-    if (/^[1-9]$/.test(event.key)) {
-      event.preventDefault();
-      const idx = Number(event.key) - 1;
-      const next = forgeTileByRackIndex(state, idx);
-      if (next.anvilRackIndices.length > state.anvilRackIndices.length) {
-        audio.playSelect(next.anvilRackIndices.length - 1);
-      } else if (next.feedback?.kind === 'frost') {
-        audio.playInvalid();
-      }
-      setState(next);
-      return;
-    }
-    if (/^[a-zA-Z]$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      event.preventDefault();
-      const next = forgeTileByLetter(state, event.key);
-      if (next.anvilRackIndices.length > state.anvilRackIndices.length) {
-        audio.playSelect(next.anvilRackIndices.length - 1);
-      } else if (next.feedback) {
-        audio.playInvalid();
-      }
-      setState(next);
+      forgeResult(state, next);
     }
   });
 }
