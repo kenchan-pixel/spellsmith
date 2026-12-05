@@ -9,7 +9,7 @@ An original offline tactical word-forging roguelike. Forge 3–9 letter English 
 ## Run it
 
 ```sh
-node serve.ts --port 4173   # then open http://127.0.0.1:4173/
+node serve.ts   # then open http://127.0.0.1:4173/
 ```
 
 ## Quick Start (Local Browser)
@@ -19,7 +19,7 @@ Requires **Node.js 22+** (zero external packages, zero network calls):
 ```bash
 node serve.ts
 # or specify a custom port:
-node serve.ts --port 4173
+node serve.ts --port 4195
 ```
 
 Then open `http://127.0.0.1:4173/` (or jump straight to a deterministic run seed such as `http://127.0.0.1:4173/?seed=SMITH-001`).
@@ -31,7 +31,7 @@ Then open `http://127.0.0.1:4173/` (or jump straight to a deterministic run seed
 - **Spell damage** — Add tile points and additive relic bonuses, apply the effective multiplier and Warden passives, then subtract Shield. Forge at the telegraphed Pierce length to ignore Shield.
 - **Threats & Reforge** — RUST drops a tile to 1 point. LOCK blocks the indicated vowels or consonants. HEX suppresses multiplier relics. MIRROR halves the damage of consecutive spells of equal length. DAMPEN caps the multiplier at ×2. EPILOGUE forbids repeat words and halves short words until FINALE. Reforge swaps tiles without spending a turn.
 - **Crossroads & Embers** — Win Embers by defeating enemies quickly and overkilling. Challenge an Elite for a Rare+ draft, trade at a Peddler, take a Hearth boon, or visit a Shrine. Elite defeat ends the run. Elite turns are excluded from grading.
-- **Ascension & grade** — A0–A5 are available from the start. The Warden budget is 28 turns and falls to 25 at A5. Victory grades are S at 17 turns or fewer (16 at A5), A through 21, B through 25, and C thereafter. Defeat scores F. Seed records stay in this browser.
+- **Ascension & grade** — A0–A5 are available from the start. The Last Word has 292 HP at A0 and 378 HP at A5. The Warden budget is 28 turns and falls to 25 at A5. Victory grades are S at 17 turns or fewer (16 at A5), A through 21, B through 25, and C from 26 through 28 on A0–A4. Defeat scores F. Seed records stay in this browser.
 
 ### Controls
 

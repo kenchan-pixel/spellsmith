@@ -5,7 +5,7 @@
 import { LETTER_TIERS, RARE_LETTERS, VOWELS } from '../data/letters.js';
 import { getWordOrigin } from '../lexicon/lexicon.js';
 
-export const AFFIX_PREFIXES = ['RE', 'UN', 'EX'];
+export const AFFIX_PREFIXES = ['RE', 'UN', 'EX', 'DE', 'IN', 'DIS', 'PRE', 'PRO', 'OVER', 'OUT'];
 export const AFFIX_SUFFIXES = ['ING', 'ED', 'ER'];
 
 /** Inspect a forged array of tile objects for affixes, repeats, rarity, vowels, and lexicon root origin. */

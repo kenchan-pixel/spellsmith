@@ -1,8 +1,26 @@
 import { normalizeSeed } from './seeded-rng.js';
+import { isEngineRunCompletion } from './game-engine.js';
 
 const KEY = 'spellsmith_records_v2';
 const GRADE_RANK = 'FCBAS';
 const recordedRuns = new WeakMap();
+const MAX_SEEDS = 200;
+const MAX_SPELLS = 10;
+const MAX_RUNS = 20;
+const seedKey = (seed, ascension) => `${normalizeSeed(seed)}|A${ascension}`;
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const count = (value) => Number.isSafeInteger(value) && value >= 0;
+const level = (value) => count(value) && value <= 5;
+const nullable = (check, value) => value === null || check(value);
+const grade = (value) => typeof value === 'string' && value.length === 1 && GRADE_RANK.includes(value);
+const word = (value) => typeof value === 'string' && /^(?:-|[A-Z]{3,9})$/.test(value);
+const seed = (value) => typeof value === 'string' && /^[A-Z0-9-]{1,18}$/.test(value);
+const validBest = (r) => isObject(r) && nullable(grade, r.bestGrade) && nullable(count, r.bestTurns)
+  && nullable(level, r.highestAscensionCleared) && word(r.bestWord) && count(r.bestDamage)
+  && count(r.bestMult) && r.bestMult >= 1 && count(r.runs) && count(r.wins) && r.wins <= r.runs;
+const validSpell = (r) => isObject(r) && word(r.word) && count(r.damage) && seed(r.seed) && level(r.ascension);
+const validRun = (r) => isObject(r) && seed(r.seed) && level(r.ascension) && grade(r.grade)
+  && ['victory', 'defeat'].includes(r.outcome) && count(r.turns) && word(r.bestWord);
 
 function emptyRecords() {
   return { bySeed: {}, global: { highestAscensionCleared: null, topSpells: [], totalVictories: 0, recentRuns: [] } };
@@ -11,15 +29,34 @@ function emptyRecords() {
 export function loadRecords() {
   try {
     const data = JSON.parse(globalThis.localStorage?.getItem(KEY) ?? 'null');
-    if (data?.bySeed && Array.isArray(data.global?.topSpells) && Array.isArray(data.global?.recentRuns)) return data;
+    if (!isObject(data?.bySeed) || !isObject(data.global)) return emptyRecords();
+    const { global } = data;
+    if (!nullable(level, global.highestAscensionCleared) || !count(global.totalVictories)
+      || !Array.isArray(global.topSpells) || !global.topSpells.every(validSpell)
+      || !Array.isArray(global.recentRuns) || !global.recentRuns.every(validRun)) return emptyRecords();
+    const entries = Object.entries(data.bySeed);
+    if (!entries.every(([key, best]) => (/^[A-Z0-9-]{1,18}\|A[0-5]$/.test(key) || seed(key)) && validBest(best))) {
+      return emptyRecords();
+    }
+    // Legacy entries combined ascensions. Keep the aggregate under its recorded highest clear.
+    const bySeed = new Map();
+    for (const [key, best] of entries) {
+      if (seed(key)) bySeed.set(seedKey(key, best.highestAscensionCleared ?? 0), best);
+    }
+    for (const [key, best] of entries) {
+      if (!seed(key)) bySeed.set(key, best);
+    }
+    return { bySeed: Object.fromEntries([...bySeed].slice(-MAX_SEEDS)), global: {
+      ...global, topSpells: global.topSpells.slice(0, MAX_SPELLS), recentRuns: global.recentRuns.slice(0, MAX_RUNS),
+    } };
   } catch {
     // Storage may be unavailable in private browsing or a Node simulation.
   }
   return emptyRecords();
 }
 
-export function getSeedBest(seed) {
-  return loadRecords().bySeed[normalizeSeed(seed)] ?? null;
+export function getSeedBest(seed, ascension = 0) {
+  return loadRecords().bySeed[seedKey(seed, ascension)] ?? null;
 }
 
 function extendSeedRecord(state, previous) {
@@ -46,33 +83,42 @@ function extendSeedRecord(state, previous) {
 }
 
 export function summarizeRunRecord(state, previous = null) {
-  return extendSeedRecord(state, previous);
+  return {
+    ...extendSeedRecord(state, previous), saved: false,
+    isNewBestGrade: false, isNewBestTurns: false, isNewBestWord: false,
+  };
 }
 
-/** Call once on entering summary. Returns the summaryRecord for the UI to render. */
+/** Persists only during the engine's summary transition. Direct calls return a read-only summary. */
 export function recordCompletedRun(state) {
   if (state.phase !== 'summary' || !state.outcome) return null;
-  const key = state.stats;
-  if (recordedRuns.has(key)) return recordedRuns.get(key);
+  if (recordedRuns.has(state)) return recordedRuns.get(state);
+  if (!isEngineRunCompletion(state)) return summarizeRunRecord(state);
 
   const records = loadRecords();
   const { seed, ascension, stats, outcome } = state;
-  const summaryRecord = extendSeedRecord(state, records.bySeed[seed]);
-  records.bySeed[seed] = summaryRecord.seedRecord;
+  const key = seedKey(seed, ascension);
+  const previous = records.bySeed[key];
+  const summaryRecord = { ...extendSeedRecord(state, previous), saved: true };
+  delete records.bySeed[key];
+  records.bySeed[key] = summaryRecord.seedRecord;
+  const seedKeys = Object.keys(records.bySeed);
+  for (const oldest of seedKeys.slice(0, Math.max(0, seedKeys.length - MAX_SEEDS))) delete records.bySeed[oldest];
   const { global } = records;
   if (outcome === 'victory') {
     global.highestAscensionCleared = Math.max(global.highestAscensionCleared ?? 0, ascension);
     global.totalVictories++;
   }
   global.topSpells = [...global.topSpells, ...stats.topSpells.map((spell) => ({ ...spell, seed, ascension }))]
-    .sort((a, b) => b.damage - a.damage).slice(0, 5);
+    .sort((a, b) => b.damage - a.damage).slice(0, MAX_SPELLS);
   global.recentRuns = [{ seed, ascension, outcome, grade: stats.grade, turns: stats.totalTurnsUsed, bestWord: stats.bestWord },
-    ...global.recentRuns].slice(0, 10);
+    ...global.recentRuns].slice(0, MAX_RUNS);
+  let result = summaryRecord;
   try {
-    globalThis.localStorage?.setItem(KEY, JSON.stringify(records));
+    globalThis.localStorage.setItem(KEY, JSON.stringify(records));
   } catch {
-    // A completed run remains usable if the browser denies writes.
+    result = summarizeRunRecord(state, previous);
   }
-  recordedRuns.set(key, summaryRecord);
-  return summaryRecord;
+  recordedRuns.set(state, result);
+  return result;
 }

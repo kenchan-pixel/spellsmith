@@ -1,7 +1,7 @@
 export const STARTER_RELIC_IDS = ['prefix_anvil', 'echo_rune', 'pure_forge'];
 
 const relics = [
-  ["prefix_anvil", "Prefix Anvil", "add", "common", "+6", "AFFIX", "scroll", "Starts RE-, UN-, or EX- (2+ stem)", "RESTORE", "[RE]STORE → +6 DMG"],
+  ["prefix_anvil", "Prefix Anvil", "add", "common", "+6 / +18", "AFFIX", "scroll", "+6 DMG, or +18 with RE-, UN-, EX-, DE-, IN-, DIS-, PRE-, PRO-, OVER-, or OUT- (2+ stem)", "RESTORE", "[RE]STORE → +18 DMG"],
   ["suffix_forge", "Suffix Forge", "add", "common", "+6", "AFFIX", "scroll", "Ends -ED, -ER, or -ING (2+ stem)", "BOXING", "BOX[ING] → +6 DMG"],
   ["heavy_metal", "Heavy Metal", "add", "rare", "+5 ea", "GOLD", "hammer", "+5 per gold tile (J K Q X Z)", "BOXING", "X → +5 DMG"],
   ["longbow_seal", "Longbow Seal", "add", "common", "+3 ea", "LENGTH", "key", "+3 per letter past 4", "RESTORE", "7 letters → +9 DMG"],

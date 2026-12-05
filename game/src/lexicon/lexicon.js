@@ -4,14 +4,18 @@
 
 import { expandRootEntry } from './morphology.js';
 
-/** Build the complete lexicon lookup table from roots, morphology, irregulars, and an optional bundled word list. */
+/** ENABLE defines validity. Curated roots and irregulars annotate matching words. */
 export function buildLexicon(extraWords = [], rootsText = '') {
   const words = new Set();
   const origins = new Map();
 
+  for (const raw of extraWords) {
+    const word = raw.trim().toUpperCase();
+    if (/^[A-Z]{3,9}$/.test(word)) words.add(word);
+  }
+
   const register = (word, root, inflected) => {
-    if (word.length < 3 || word.length > 9 || !/^[A-Z]+$/.test(word)) return;
-    words.add(word);
+    if (!words.has(word)) return;
     const prev = origins.get(word);
     // Prefer marking a word as an inflected derivative when a non-identical root produced it.
     if (!prev || (!prev.inflected && inflected)) {
@@ -46,12 +50,6 @@ export function buildLexicon(extraWords = [], rootsText = '') {
       const form = raw.trim().toUpperCase();
       if (form) register(form, root, form !== root);
     }
-  }
-
-  // Bundled ENABLE list widens validity only; root origins stay with the curated entries above.
-  for (const raw of extraWords) {
-    const word = raw.trim().toUpperCase();
-    if (word.length >= 3 && word.length <= 9 && /^[A-Z]+$/.test(word)) words.add(word);
   }
 
   return { words, origins };

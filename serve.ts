@@ -1,6 +1,6 @@
 /**
  * Local static HTTP server for SPELLSMITH (Node 22, standard library only).
- * Serves game/ cleanly on http://127.0.0.1:8080 without build tools or network calls.
+ * Serves game/ cleanly on http://127.0.0.1:4173 without build tools or network calls.
  */
 
 import { createReadStream, statSync } from 'node:fs';
@@ -28,9 +28,9 @@ const MIME_TYPES: Record<string, string> = {
 
 function parsePort(argv: string[]): number {
   const idx = argv.indexOf('--port');
-  if (idx === -1) return 8080;
+  if (idx === -1) return 4173;
   const parsed = Number(argv[idx + 1]);
-  return Number.isInteger(parsed) && parsed > 0 && parsed < 65536 ? parsed : 8080;
+  return Number.isInteger(parsed) && parsed > 0 && parsed < 65536 ? parsed : 4173;
 }
 
 const port = parsePort(process.argv.slice(2));

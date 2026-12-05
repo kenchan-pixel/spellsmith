@@ -20,9 +20,10 @@ export function buildRouteMap(state, crossroadsIndex) {
     const elite = eligible[rng.int(eligible.length)];
     const order = rng.shuffle(['elite', 'shop', i === 3 || i === shrineFirst ? 'shrine' : 'rest']);
     if (i !== crossroadsIndex) continue;
-    const elitePreview = scaleEncounter(eliteAtCrossroads(elite, i), state.ascension);
+    const encounter = scaleEncounter(eliteAtCrossroads(elite, i), state.ascension);
+    const elitePreview = { ...encounter, passive: encounter.passiveTitle };
     const nodes = {
-      elite: { title: elite.name, subtitle: `${elitePreview.maxHp} HP · 4 turns · Rare+ draft`, dangerTag: 'DANGER', elitePreview },
+      elite: { title: elite.name, subtitle: '+45 Embers · relic draft with ≥1 Rare+ · loss ends the run', dangerTag: 'DANGER', elitePreview },
       shop: { title: 'Peddler', subtitle: 'Trade relics and gild letters.', dangerTag: 'SHOP' },
       rest: { title: 'Hearth', subtitle: 'Take one free forge boon.', dangerTag: 'SAFE' },
       shrine: { title: 'Runic Shrine', subtitle: 'Transmute a relic, enrich the bag, or take Embers.', dangerTag: 'GAMBLE' },

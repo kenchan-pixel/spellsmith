@@ -3,7 +3,7 @@ import { isValidWord } from '../lexicon/lexicon.js';
 import { analyzeWordTiles } from './word-analysis.js';
 
 const additiveRules = {
-  prefix_anvil: (a) => [a.prefixMatch ? 6 : 0, a.prefixMatch?.affix],
+  prefix_anvil: (a) => [a.prefixMatch ? 18 : 6, a.prefixMatch?.affix ?? 'Starter bonus'],
   suffix_forge: (a) => [a.suffixMatch ? 6 : 0, a.suffixMatch?.affix],
   heavy_metal: (a) => [a.rareTiles.length * 5, a.rareTiles.join(',')],
   longbow_seal: (a) => [(a.length - 4) * 3, `${a.length} letters`],
@@ -43,17 +43,18 @@ export function tilePoints(tile) {
 export function computeSpellDamage({ tiles, relics, boss, turn, lexicon, embers = 0, unspentCount = 9 - tiles.length, wardKeyPrimed = false }) {
   const analysis = analyzeWordTiles(tiles, lexicon);
   const { word, length } = analysis;
-  const turnRules = getBossTurnRules(boss, turn);
+  const seer = relics.some(({ id }) => id === 'seer_eye');
+  const turnRules = getBossTurnRules(boss, turn, Number(seer));
   const { shield, lockedLetters, finale, multCap } = turnRules;
   const warnings = [];
   const warn = (kind, text) => warnings.push({ kind, text });
-  const seer = relics.some(({ id }) => id === 'seer_eye');
   const hexSuppressed = analysis.hasHex && !seer;
   const invalid = (reasonCode, reasonText) => ({
-    valid: false, reasonCode, reasonText, analysis, turnRules, warnings,
+    valid: false, reasonCode, reasonText, analysis, turnRules, warnings, bossModifiers: warnings,
     base: 0, additives: [], multipliers: [], suppressedMultipliers: [], hexSuppressed,
-    effectiveMult: 1, subtotal: 0, raw: 0, afterBoss: 0, bossRuleNote: null,
-    shield, effectiveShield: shield, pierced: false, finalDamage: 0, projectedHp: boss.hp, isLethal: false, overkill: 0,
+    rawMult: 1, effectiveMult: 1, subtotal: 0, raw: 0, afterBoss: 0, bossRuleNote: null,
+    shield, effectiveShield: shield, pierced: false, shieldCountered: false,
+    finalDamage: 0, projectedHp: boss.hp, isLethal: false, overkill: 0,
   });
   if (!length) return invalid('EMPTY', 'CLICK TILES OR TYPE A-Z TO FORGE A SPELL');
   const locked = tiles.find((tile) => tile.locked || lockedLetters.includes(tile.letter));
@@ -65,14 +66,13 @@ export function computeSpellDamage({ tiles, relics, boss, turn, lexicon, embers 
     return invalid('REPEATED_WORD', warnings[0].text);
   }
 
-  const pierceMinLen = seer ? Math.max(4, turnRules.pierceMinLen - 1) : turnRules.pierceMinLen;
+  const { pierceMinLen } = turnRules;
   const pierced = shield > 0 && pierceMinLen > 0 && length >= pierceMinLen;
   const context = { turn, boss, pierced, shield, embers, unspentCount, wardKeyPrimed };
   const base = tiles.reduce((sum, tile) => sum + tilePoints(tile) + Number(finale), 0);
   const additives = [];
-  const matchedMultipliers = [];
+  const multipliers = [];
   let subtotal = base;
-  let fullMult = 1;
   for (const { id, name, ruleShort } of relics) {
     const [amount, detail] = additiveRules[id]?.(analysis, context) ?? [];
     if (amount > 0) {
@@ -81,15 +81,22 @@ export function computeSpellDamage({ tiles, relics, boss, turn, lexicon, embers 
     }
     const factor = multiplierRules[id]?.(analysis, context) ?? 1;
     if (factor > 1) {
-      matchedMultipliers.push({ id, name, factor, detail: ruleShort });
-      fullMult *= factor;
+      multipliers.push({ id, name, factor, detail: ruleShort });
     }
   }
-  const multipliers = hexSuppressed ? [] : matchedMultipliers;
-  const suppressedMultipliers = hexSuppressed ? matchedMultipliers : [];
-  const effectiveMult = hexSuppressed ? 1 : Math.min(fullMult, multCap);
+  let rawMult = 1;
+  let effectiveMult = 1;
+  multipliers.sort((a, b) => a.id.localeCompare(b.id));
+  for (const multiplier of multipliers) {
+    rawMult *= multiplier.factor;
+    const next = hexSuppressed ? 1 : Math.min(effectiveMult * multiplier.factor, multCap);
+    multiplier.applied = next > effectiveMult;
+    multiplier.appliedFactor = next / effectiveMult;
+    effectiveMult = next;
+  }
+  const suppressedMultipliers = hexSuppressed ? multipliers : [];
   if (hexSuppressed) warn('HEX', 'HEX: MULTIPLIER RELICS SUPPRESSED');
-  if (!hexSuppressed && fullMult > multCap) warn('DAMPEN', `DAMPEN: ×${fullMult} → ×${multCap}`);
+  if (!hexSuppressed && rawMult > multCap) warn('DAMPEN', `DAMPEN: ×${rawMult} → ×${multCap}`);
   if (finale) warn('FINALE', 'FINALE: +1 PT PER TILE · 0 SHIELD');
 
   const raw = subtotal * effectiveMult;
@@ -114,9 +121,10 @@ export function computeSpellDamage({ tiles, relics, boss, turn, lexicon, embers 
   const finalDamage = Math.max(0, afterBoss - effectiveShield);
   return {
     valid: true, reasonCode: 'VALID', reasonText: 'VALID SPELL', analysis,
-    turnRules: { ...turnRules, pierceMinLen }, warnings, base, additives, multipliers,
-    suppressedMultipliers, hexSuppressed, effectiveMult, subtotal, raw, afterBoss, bossRuleNote,
-    shield, effectiveShield, pierced, finalDamage, projectedHp: Math.max(0, boss.hp - finalDamage),
+    turnRules, warnings, bossModifiers: warnings, base, additives, multipliers,
+    suppressedMultipliers, hexSuppressed, rawMult, effectiveMult, subtotal, raw, afterBoss, bossRuleNote,
+    shield, effectiveShield, pierced, shieldCountered: pierced && afterBoss > 0,
+    finalDamage, projectedHp: Math.max(0, boss.hp - finalDamage),
     isLethal: finalDamage >= boss.hp, overkill: Math.max(0, finalDamage - boss.hp),
   };
 }
