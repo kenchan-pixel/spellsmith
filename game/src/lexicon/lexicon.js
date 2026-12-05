@@ -55,12 +55,12 @@ export function buildLexicon(extraWords = [], rootsText = '') {
   return { words, origins };
 }
 
-/** Fetch the bundled newline-separated word list (game/data/words.txt); returns [] if unavailable. */
+/** Fetch the bundled word list (game/data/words.txt: one line per initial letter, words space-separated); [] if unavailable. */
 export async function loadBundledWords(url = './data/words.txt') {
   try {
     const res = await fetch(url);
     if (!res.ok) return [];
-    return (await res.text()).split('\n');
+    return (await res.text()).split(/\s+/);
   } catch {
     return [];
   }

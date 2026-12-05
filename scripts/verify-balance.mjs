@@ -18,7 +18,7 @@ import { RELIC_CATALOG, STARTER_KITS, STARTER_RELIC_IDS } from '../game/src/data
 import { buildLexicon } from '../game/src/lexicon/lexicon.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
-const enable = new Set(read('../game/data/words.txt').split(/\r?\n/).map((word) => word.trim().toUpperCase()));
+const enable = new Set(read('../game/data/words.txt').split(/\s+/).map((word) => word.trim().toUpperCase()));
 const lexicon = buildLexicon(enable, read('../game/data/roots.txt'));
 function indexWords(words) {
   const byLetters = new Map();

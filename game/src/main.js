@@ -62,7 +62,8 @@ async function loadAssets(rootEl) {
       } catch {
         throw new Error('pixels.txt');
       }
-      return buildLexicon(words.split('\n'), roots);
+      // words.txt packs the public word list one line per initial letter, words separated by spaces.
+      return buildLexicon(words.split(/\s+/), roots);
     } catch (err) {
       rootEl.innerHTML = `<div class="booting boot-err" role="alert"><b>THE FORGE WON'T LIGHT</b><p>Could not load <code>data/${esc(err.message)}</code>. Serve the game folder over HTTP (e.g. <code>npx serve game</code>) and try again.</p><button type="button" class="btn cta" id="boot-retry">RETRY</button></div>`;
       const btn = rootEl.querySelector('#boot-retry');
