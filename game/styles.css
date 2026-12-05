@@ -233,6 +233,8 @@ b{font-weight:700}
 .node-ico .pxi{width:96px;height:96px}.node-ico{position:relative;align-self:stretch}.node-ico>.badge{position:absolute;top:6px;right:6px}.relic-card .node-ico .pxi,.ware .node-ico .pxi{width:80px;height:80px}
 .screen>.cards3.wrap{flex:0 0 auto}.wrap .node-ico{flex:0 0 72px;min-height:72px}.wrap .node-ico .pxi{width:50px;height:50px}.incoming .node-ico{flex:0 0 110px}
 .ware{min-height:290px}
+.screen>.cards3:not(.wrap) .node-ico,.screen>.wares .node-ico{max-height:none}
+.node-card .node-ico .pxi,.opt-card .node-ico .pxi{width:128px;height:128px}
 .ware.sold{opacity:.4;filter:grayscale(.8)}
 .ware.poor .price{color:var(--hp)}
 .price{display:inline-flex;align-items:center;gap:6px;font-size:16px;color:var(--amber)}
@@ -252,8 +254,9 @@ b{font-weight:700}
 .metric span{display:block;font:700 10px var(--mono);letter-spacing:.12em;color:var(--ash)}
 .metric b{font:700 18px var(--mono);color:var(--ivory)}
 .cols2{display:grid;grid-template-columns:1fr 1fr;gap:10px;flex:1;min-height:0}
-.ledger-row{display:flex;align-items:center;gap:8px;padding:5px 0;font:12px var(--mono);border-bottom:1px dashed var(--iron)}
-.ledger-row span{flex:1}.mini-w{width:48px;height:48px;image-rendering:pixelated;background:#1a1420;border:2px solid var(--iron)}
+.cols2>.ledger{overflow:auto;min-height:0}
+.ledger-row{display:flex;align-items:center;gap:8px;padding:3px 0;font:12px var(--mono);border-bottom:1px dashed var(--iron)}
+.ledger-row span{flex:1}.mini-w{width:36px;height:36px;image-rendering:pixelated;background:#1a1420;border:2px solid var(--iron)}
 .ledger-row b{color:var(--amber)}
 /* modal */
 .modal-back{position:absolute;inset:0;z-index:30;display:grid;place-items:center;background:rgba(10,7,12,.82)}

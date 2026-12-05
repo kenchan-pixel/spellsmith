@@ -138,7 +138,7 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
     'leave-shop': (s) => (audio.playDraft(), setState(A.leaveShop(s))),
     rest: (s, f, t) => (audio.playReforge(), setState(A.chooseRestOption(s, t.dataset.opt, t.dataset.letter))),
     shrine: (s, f, t) => {
-      if (t.dataset.opt === 'transmute' && s.relics.length) return setFlags({ ...f, shrinePick: true });
+      if (t.dataset.opt === 'transmute' && s.shrine?.options?.find((o) => o.id === 'transmute')?.eligibleRelicIds?.length) return setFlags({ ...f, shrinePick: true });
       audio.playReforge();
       setState(A.chooseShrineOption(s, t.dataset.opt));
     },

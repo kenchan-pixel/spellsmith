@@ -44,7 +44,7 @@ export function renderMap(s) {
       <span class="kind">${label}</span>
       <div class="card-name">${esc(c.title)}</div>
       <p class="card-rule">${esc(c.subtitle)}</p>
-      ${epTxt ? `<p class="card-ex">${esc(epTxt)}</p>` : ''}
+      <p class="card-ex">${epTxt ? esc(epTxt) : '&nbsp;'}</p>
       ${c.dangerTag ? `<span class="chip danger">${esc(c.dangerTag)}</span>` : ''}
       <div class="card-cue"><span>TRAVEL</span>${kc(i + 1)}</div>
     </button>`;
@@ -106,9 +106,11 @@ export function renderRest(s) {
 
 export function renderShrine(s, flags = {}) {
   const picking = flags.shrinePick;
+  const ok = s.shrine?.options?.find((o) => o.id === 'transmute')?.eligibleRelicIds;
+  const pickable = ok ? s.relics.filter((r) => ok.includes(r.id)) : s.relics;
   const body = picking
     ? `<p class="banner">TRANSMUTE · CHOOSE A RELIC TO OFFER (it becomes a random higher-rarity relic) — [ESC] BACK</p>
-       <section class="cards3 wrap">${s.relics.map((r, i) => relicCard(r, i, { action: 'shrine-relic', fk: `c${i + 1}` })).join('')}</section>`
+       <section class="cards3 wrap">${pickable.map((r, i) => relicCard(r, i, { action: 'shrine-relic', fk: `c${i + 1}` })).join('')}</section>`
     : `<section class="cards3">${optionCards(s.shrine?.options ?? [], 'shrine')}</section>`;
   return `<main class="screen shrine-screen">
     <div class="screen-head">${pxIcon('eye', 40)}${pxText('RUNIC SHRINE', 4)}<span class="sub">THE RUNES OFFER A GAMBLE</span>${emberBig(s)}</div>

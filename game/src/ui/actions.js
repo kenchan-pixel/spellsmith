@@ -33,8 +33,8 @@ export const buyShopItem = E.buyShopItem ?? id;
 export const rerollShop = E.rerollShop ?? id;
 export const sellOwnedRelic = E.sellOwnedRelic ?? id;
 export const leaveShop = E.leaveShop ?? id;
-export const chooseRestOption = E.chooseRestOption ?? id;
-export const chooseShrineOption = E.chooseShrineOption ?? id;
+export const chooseRestOption = (s, opt, letter) => E.chooseRestOption(s, letter ? `${opt}:${letter}` : opt);
+export const chooseShrineOption = (s, opt, relicId) => E.chooseShrineOption(s, relicId ? `${opt}:${relicId}` : opt);
 export const resolveRelicReplace = E.resolveRelicReplace ?? id;
 
 /** records.js is owned by Track A; loaded lazily so the UI works before it exists. */

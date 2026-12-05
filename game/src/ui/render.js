@@ -321,7 +321,8 @@ function renderSummary(state) {
     mem.summaryKey = key;
     mem.summaryRec = recordCompletedRun(state);
   }
-  const rec = state.summaryRecord ?? (mem.summaryKey === key ? mem.summaryRec : null) ?? {};
+  const rawRec = state.summaryRecord ?? (mem.summaryKey === key ? mem.summaryRec : null) ?? {};
+  const rec = grade === 'F' ? { ...rawRec, isNewBestGrade: false } : rawRec;
   const g = gradeInfo(state);
   const newRec = (on, label) => (on ? `<span class="new-rec">★ NEW ${label}</span>` : '');
   const ledger = state.bossRecords.map((r) => `<div class="ledger-row"><img class="mini-w" alt="" src="${spriteURL(r.spriteId ?? (r.isElite ? 'elite' : BOSS_GAUNTLET.find((b) => b.name === r.name)?.id), r.paletteVariant)}"><span>${r.status === 'DEFEATED' ? '<em class="c-pierce">✓</em>' : '<em class="c-hp">✕</em>'} ${r.roman ?? ''}. ${esc(r.name)}${r.isElite ? ' <em class="c-gold">ELITE</em>' : ''} <i class="dim">${r.turnsUsed}/${r.maxTurns}T</i></span><b>"${esc(r.killingWord)}" · ${r.killingDamage}</b></div>`).join('');
