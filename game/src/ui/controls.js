@@ -3,15 +3,15 @@
  */
 
 import * as A from './actions.js';
-import { RELIC_CATALOG } from '../data/relics.js';
 import { getDailySeedCode, normalizeSeed, randomSeedCode } from '../core/seeded-rng.js';
-import { scrapInfo, seedRibbon } from './render.js';
+import { scrapInfo } from './render-battle.js';
+import { seedRibbon } from './render-title.js';
 import { REDUCED } from './pixel-sprites.js';
 import { finishTutorial, replayTutorial } from './tutorial.js';
 
 const rectOf = (root, sel) => root.querySelector(sel)?.getBoundingClientRect() ?? null;
 
-/** New RUST/HEX/LOCK states that appeared on tiles between two battle states (fallback for lastCastMeta.hazardsHit). */
+/** New RUST/HEX/LOCK states that appeared on tiles between two battle states (Scrap has no cast meta to report them). */
 function diffHazards(prev, next) {
   if (prev.phase !== 'battle' || next.phase !== 'battle' || next.turn === prev.turn || next.actIndex !== prev.actIndex) return [];
   const before = new Map(prev.hand.filter(Boolean).map((t) => [t.id, t]));
@@ -161,11 +161,8 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
       flags_(f, { shrinePick: false });
       audio.playReforge();
       const next = A.chooseShrineOption(s, 'transmute', t.dataset.relicId);
-      const lt = next.lastTransmute && next.lastTransmute !== s.lastTransmute ? next.lastTransmute : null;
-      const rel = (x) => (typeof x === 'string' ? RELIC_CATALOG[x] : x);
-      const had = new Set(s.relics.map((r) => r.id));
-      const receipt = lt ? { from: rel(lt.from), to: rel(lt.to) } : { from: s.relics.find((r) => r.id === t.dataset.relicId), to: next.relics?.find((r) => !had.has(r.id)) };
-      flags_(f, { receipt: receipt.to ? receipt : null });
+      const lt = next.lastTransmute !== s.lastTransmute ? next.lastTransmute : null;
+      flags_(f, { receipt: lt });
       setState(next);
     },
     'replace-drop': (s, f, t) => (audio.playShopBuy(), setState(A.resolveRelicReplace(s, t.dataset.relicId))),

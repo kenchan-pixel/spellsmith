@@ -1,12 +1,12 @@
 /**
- * Between-Warden screens: route map, peddler shop, hearth, shrine and relic-replace prompt.
+ * Between-Warden screens: relic draft, route map, peddler shop, hearth, shrine and relic-replace prompt.
  */
 
 import { BOSS_GAUNTLET } from '../data/bosses.js';
 import * as A from './actions.js';
 import { pxIcon, relicIcon } from './icons.js';
 import { pxText } from './pixel-sprites.js';
-import { esc, kc, relicCard, sellValue, tipAttr, wardenImg } from './render.js';
+import { esc, kc, relicCard, sellValue, tipAttr, wardenImg } from './html.js';
 
 const KIND = { elite: ['ELITE', 'k-elite'], shop: ['PEDDLER', 'k-shop'], rest: ['HEARTH', 'k-rest'], shrine: ['SHRINE', 'k-shrine'] };
 
@@ -32,6 +32,16 @@ function trail(s, ci) {
   }).join('')}</div>`;
 }
 
+export function renderDraft(state) {
+  const max = state.maxRelicSlots ?? 3;
+  return `<main class="screen draft-screen">
+    <div class="screen-head">${pxText(state.draftTitle ?? 'CHOOSE A RELIC', 4)}<span class="pill">${state.relics.length} / ${max} RELIC SLOTS</span></div>
+    <p class="banner">${esc(state.draftSubtitle ?? '')}</p>
+    <section class="cards3">${(state.draftOffers ?? []).map((r, i) => relicCard(r, i, { owned: state.relics })).join('')}</section>
+    <div class="owned-strip"><span class="lbl">OWNED</span>${state.relics.length ? state.relics.map((r) => `<span class="chip" ${tipAttr(r)}>${relicIcon(r)}${esc(r.name)}</span>`).join('') : '<span class="dim">NONE YET — CHOOSE A STARTER</span>'}</div>
+  </main>`;
+}
+
 export function renderMap(s) {
   const rm = s.routeMap ?? {};
   const ci = rm.crossroadsIndex ?? 0;
@@ -39,9 +49,9 @@ export function renderMap(s) {
   const cards = (rm.choices ?? []).map((c, i) => {
     const [label, cls] = KIND[c.kind] ?? [String(c.kind).toUpperCase(), ''];
     const ep = c.elitePreview && typeof c.elitePreview === 'object' ? c.elitePreview : null;
-    const pas = ep ? [ep.passiveTitle ?? ep.passive, ep.passiveText].filter(Boolean).join(': ') : '';
+    const pas = ep ? [ep.passive, ep.passiveText].filter(Boolean).join(': ') : '';
     const info = ep
-      ? `<p class="card-rule"><b>${ep.maxHp ?? ep.hp} HP · ${ep.turns} TURNS${ep.baseShield ? ` · ${ep.baseShield} SHIELD` : ''}</b>${pas ? `<br>${esc(pas)}` : ''}</p>
+      ? `<p class="card-rule"><b>${ep.maxHp} HP · ${ep.turns} TURNS${ep.baseShield ? ` · ${ep.baseShield} SHIELD` : ''}</b>${pas ? `<br>${esc(pas)}` : ''}</p>
       <p class="card-ex">WIN: ${esc(String(c.subtitle ?? '').split(' · ')[0])} · DRAFT: 3 RELICS, ≥1 RARE+ · <b class="c-hp">A LOSS ENDS THE RUN</b></p>`
       : `<p class="card-rule">${esc(c.subtitle)}</p><p class="card-ex">&nbsp;</p>`;
     return `<button type="button" class="card node-card ${cls}" data-action="route" data-node-id="${esc(c.id)}" data-fk="c${i + 1}">
@@ -133,14 +143,13 @@ export function renderRelicReplace(s) {
   const inc = s.pendingRelicReplace;
   const src = s.pendingRelicSource;
   const shopBuy = src?.source === 'shop';
-  // New engine: nothing charged yet (tradeIn listed); old engine: cost already paid, dropping refunds the sell value.
-  const paid = shopBuy && !src.tradeIn;
+  // Nothing is charged until a relic is traded in (engine lists each trade-in value).
   const em = s.embers ?? 0;
   const pill = (r) => {
     const t = src?.tradeIn?.[r.id] ?? sellValue(r);
     if (!shopBuy || src.cost == null) return `DROP +${t}`;
     const net = src.cost - t;
-    return `PAY ${src.cost} − ${t} = ${net} · LEFT ${paid ? em + t : em - net}`;
+    return `PAY ${src.cost} − ${t} = ${net} · LEFT ${em - net}`;
   };
   return `<div class="modal-back replace">
     <div class="modal panel" role="dialog" aria-modal="true" aria-label="Relic slots full">
@@ -148,7 +157,7 @@ export function renderRelicReplace(s) {
       <div class="replace-grid">
         <div class="incoming"><span class="lbl">INCOMING</span>${relicCard(inc, 0, { action: 'noop', extra: 'tabindex="-1"', key: '★' })}</div>
         <div class="drop-list">${s.relics.map((r, i) => `<button type="button" class="relic-row drop r-${r.rarity ?? 'common'}" data-action="replace-drop" data-relic-id="${esc(r.id)}" data-fk="d${i + 1}">${kc(i + 1)}${relicIcon(r)}<div class="rr-txt"><b>${esc(r.name)}</b><span>${esc(r.ruleShort)}</span></div><span class="rr-pill">${pill(r)}</span></button>`).join('')}
-          ${shopBuy ? `<button type="button" class="btn" data-action="replace-cancel" data-fk="d0">[ESC] ${paid ? `CANCEL PURCHASE · REFUND${src.cost != null ? ` ${src.cost}` : ''}` : 'CANCEL · NOTHING CHARGED'}</button>` : '<button type="button" class="btn" data-action="replace-decline" data-fk="d0">[ESC] DECLINE · +25 EMBERS</button>'}
+          ${shopBuy ? `<button type="button" class="btn" data-action="replace-cancel" data-fk="d0">[ESC] CANCEL · NOTHING CHARGED</button>` : '<button type="button" class="btn" data-action="replace-decline" data-fk="d0">[ESC] DECLINE · +25 EMBERS</button>'}
         </div>
       </div>
     </div>

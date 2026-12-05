@@ -9,7 +9,8 @@ import { bindGameControls } from './ui/controls.js';
 import { createFx } from './ui/fx-canvas.js';
 import { parsePixelArt } from './ui/pixel-art.js';
 import { getWardenView } from './ui/pixel-sprites.js';
-import { esc, renderGame } from './ui/render.js';
+import { esc } from './ui/html.js';
+import { renderGame } from './ui/render.js';
 import { resetTutorialRun } from './ui/tutorial.js';
 import { buildLexicon } from './lexicon/lexicon.js';
 
