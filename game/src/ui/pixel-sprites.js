@@ -1,9 +1,9 @@
 /**
- * Code-generated pixel art: 5x7 bitmap font, palette-indexed Warden sprites, and persistent stage canvases.
+ * Pixel-art rendering: 5x7 bitmap font, palette-indexed Warden sprites, and persistent stage canvases (art data: data/pixels.txt).
  */
 
-const CH = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!-+×.:/?'%*@^";
-const FD = 'ehjlphe4c4444eeh1248vu11e11u26aiv22vgu11heegguhhev124888ehhehheehhf11eehhvhhhuhhuhhuehgggheuhhhhhuvgguggvvggugggehgnhhfhhhvhhhe44444e72222ichikokihggggggvhrllhhhhhpljhhehhhhheuhhugggehhhliduhhukihfgge11uv444444hhhhhhehhhhha4hhhlllahha4ahhhha4444v1248gv4444404000e000044v4400ha4ah00000004040004011248ggeh124044400000pp248jj36cv6coevlvea0013ms80';
+import { ART } from './pixel-art.js';
+
 const mq = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 /** Live binding: follows OS reduced-motion changes without a reload. */
 export let REDUCED = !!mq?.matches;
@@ -17,12 +17,9 @@ export function drawText(ctx, text, x, y, s, color, shadow) {
   if (shadow) drawText(ctx, t, x + s, y + s, s, shadow);
   ctx.fillStyle = color;
   for (let i = 0; i < t.length; i++) {
-    const gi = CH.indexOf(t[i]);
-    if (gi < 0) continue;
-    for (let r = 0; r < 7; r++) {
-      const bits = parseInt(FD[gi * 7 + r], 32);
+    ART.glyphs.get(t[i])?.forEach((bits, r) => {
       for (let c = 0; c < 5; c++) if (bits & (16 >> c)) ctx.fillRect(x + (i * 6 + c) * s, y + r * s, s, s);
-    }
+    });
   }
 }
 
@@ -47,84 +44,19 @@ export function pxText(text, s = 3, cls = '') {
   return `<i class="ptxt ${cls}" role="img" aria-label="${t.replace(/"/g, '')}" style="width:${w}px;height:${7 * s}px;--m:url(${url})"></i>`;
 }
 
-// ---------- Warden sprites (24x24; 12-col rows are mirrored) ----------
+// ---------- Warden sprites (24x24, palette-indexed; data/pixels.txt) ----------
 const K = '#120e14';
-const SPR = {
-  iron_gate: {
-    g: '|......kkkkkk|.....kbbbbbb|.....kbccccc|.....kbkkkkk|.....kbkyxkk|.....kbkkkkk|.....kbbgbbb|..kkkkkkkkkk|.kbbbgbbbbbb|kbccbbbbbbbb|kbcbbkkkkkkk|kbcbkyayxaxx|kbcbkyayxaxx|kbcbkaaaaaaa|kbcbkyayxaxx|kbcbkyayxaxx|kbcbkyayxaxx|kbcbkkkkkkkk|kbbbbbbgbbbb|.kkbbbbbbbbb|...kbbbkkkkk|...kbbbk....|..kkkkkk....',
-    p: { a: '#2a2f3a', b: '#4a5262', c: '#8a94a6', g: '#e8b85a' },
-    glow: { x: ['#fff099', '#ffe0a0', '#fffbe0'], y: ['#ff6b2b', '#ffb833', '#c95d32'] },
-    aura: '#ff6b2b',
-  },
-  censor: {
-    g: '...........k|..........kd|.........kde|........kdde|.......kddee|......kddekk|......kdekkk|.....kddkyxx|.....kdekhhh|.....kddkkyy|....kdddekkk|....kddeeeee|...kdddeeeee|...kddeekkkk|..kdddekwwww|..kddeekwnff|..kdddekwwff|.kdddeekwnww|.kddddekkkkk|kdddddeeeeee|kddddeeeeeee|kdkddkdddkde|k.k..k...k.k|',
-    p: { d: '#3a1d2a', e: '#6b2d40', h: '#e8b85a', w: '#f2e6cf', n: '#8c6239', f: '#c0202a' },
-    glow: { x: ['#ff5a5a', '#ff9090', '#ff3030'], y: ['#e63946', '#b02030', '#e63946'] },
-    aura: '#e63946',
-  },
-  lexicon_wraith: {
-    g: '......g..g.g|......gg.ggg|......ghgghg|......kkkkkk|.....kvvvvvv|.....kvkkvvv|.....kvkxvvv|.....kvvvvvk|......kvkwkw|.......kvvvv|....kkkuuuuu|...kuuuuvuuu|..kuuuvvuuuu|..kuuvvuuuuu|.kuuvuuuuuuu|.kuvuuukkkkk|kuuuuukwwwwk|kuuuukwnwnwk|.kuukwwwwwwk|.ku.kkkkkkkk|..u.u..u....|.u.....u....||',
-    p: { g: '#e8b85a', h: '#ff6b2b', v: '#c9b8e8', u: '#3a2358', w: '#e8dcc0', n: '#7d6d7a' },
-    glow: { x: ['#c466ff', '#f0d0ff', '#9a40e0'] },
-    aura: '#c466ff',
-  },
-  mirror_scribe: {
-    g: '........kkkk|......kkgggg|.....kgghhhh|....kghkkkkk|....kghkcccc|...kghkcbbbb|...kghkcbbbb|...kghkcbxxb|...kghkcbbbb|...kghkcbbbb|...kghkcbbkk|...kghkcbbbb|....kghkcbbb|....kghkkccc|.....kghkkkk|......kgghhh|..q.....kkkk|.qq...kbbbbb|.qw..kbccbbb|..qw.kbcbbgb|...qkbbcbbbb|....kbbbbbbb|....kkkkkkkk|',
-    p: { g: '#8c6239', h: '#e8b85a', c: '#d8e4f0', b: '#8fa3bb', q: '#f7ecd8', w: '#5cc8ff' },
-    right: { c: '#9aa9bd', b: '#56637a' },
-    glow: { x: ['#5cc8ff', '#c0ecff', '#3a90d0'] },
-    aura: '#5cc8ff',
-  },
-  last_word: {
-    g: '|...........e|..........ef|.........efw|..........fw|...........e|.kkkk.......|kppppkkkk...|kpqqppppkkkk|kpppqqppppgk|kpqqpppkkkkk|kpppqqkxxxxx|kpqqpkxxxrrr|kppppkxxxrrr|kpqqppkxxxxx|kppppppkkkkk|kpqqppqqppgk|kppppppppppk|kgkkkpppppgk|kggggkkkkppk|.kkkgggggkkk|....kkkkkkgk|.........kkk|',
-    p: { p: '#f7ecd8', q: '#c4b299', g: '#ffb833', r: '#e63946' },
-    glow: { x: ['#fff099', '#ffffff', '#ffd27a'], f: ['#ff6b2b', '#ff8a3a', '#e05a20'], e: ['#ffb833', '#ffd27a', '#ff9a2a'], w: ['#fff099', '#ffe0a0', '#ffffff'] },
-    aura: '#ffb833',
-  },
-  elite: {
-    g: '|........kkkk|.......kbbbb|......kbcccc|......kbckkk|......kbckyx|......kbbbkx|.......kbbkk|..kkkk.kkkkk|.kbccbkbbbbb|kbcccbkbcbbb|kbbbbbkkkkkk|.kkbbkkaaaaa|..kbkaayyyyy|..kbkayxxyyx|..kbkaaaaaaa|..kbk.kaaaaa|..kgk..kaaaa|...k...kbbbb|.......kbbkk|......kbbbk.|......kkkkk.||',
-    p: { a: '#2a2f3a', b: '#5a5f6e', c: '#a8b0c0', g: '#e8b85a' },
-    glow: { x: ['#fff099', '#ffffff', '#ffe0a0'], y: ['#ff6b2b', '#ffb833', '#ff8a3a'] },
-    aura: '#ffb833',
-  },
-  rust_hound: {
-    g: '..kk........|.kbk........|.kbbk.......|.kbcbk......|.kbcbbkkkkkk|.kbbbbbbbbbb|..kbbbbbbbbb|..kbkkkbbbbb|..kbkyxkbbbb|..kbbkkbbbbb|...kbbbbcccc|...kbbbcccck|....kbbcccck|....kkwkkkkk|.....kawkaaa|......kkbbbb|.kkbbbkkbbbb|kbbbbbbbbcbb|kbbbbbbbccbb|kbbkbbbbbcbb|kbbk.kbbkbbb|kbbk.kbbk.kk|kcck.kcck...|kkkk.kkkk...',
-    p: { a: '#2a2f3a', b: '#5a5f6e', c: '#a8b0c0', g: '#e8b85a', w: '#f2e6cf' },
-    glow: { x: ['#fff099', '#ffffff', '#ffe0a0'], y: ['#ff6b2b', '#ffb833', '#ff8a3a'] },
-    aura: '#ffb833',
-  },
-  seal_warden: {
-    g: '...........k|..........kb|.........kbb|..x.....kbbb|..y....kbbkk|..w...kbbkaa|..w...kbkaya|..w...kbkaaa|..w..kbbbkaa|.kgk.kbbbbkk|..kk.kbbbbbb|...kkbbcbbbb|....kbbcbbbb|....kbcbbbkk|...kbbcbbkrr|...kbcbbbkrg|...kbcbbbkrr|..kbbcbbbbkk|..kbcbbbbbbb|.kbbcbbbbbbb|.kbcbbbbbbbb|kbbcbbbbbbbb|kkkkkkkkkkkk',
-    p: { a: '#2a2f3a', b: '#5a5f6e', c: '#a8b0c0', g: '#e8b85a', w: '#f2e6cf', r: '#c0202a' },
-    glow: { x: ['#fff099', '#ffffff', '#ffe0a0'], y: ['#ff6b2b', '#ffb833', '#ff8a3a'] },
-    aura: '#ffb833',
-  },
-  hex_weaver: {
-    g: '.k..........|.kk.........|..kck.......|..kcck..kkkk|...kcckkbbbb|....kckbbbbb|.....kbbbbbb|.....kbkkkkk|.....kbkyyyy|.....kbkkkkk|.....kbbbbkg|..kkkkkbbbkg|.kccccckkggg|kcbbbbckbbkc|kbbbbbbkbbkx|.kbbkbbkbbkc|.kbbkbbbbbkx|.kaakbbbbbkc|..kk.kbbbbkx|.....kbbbbkc|.....kbbk.kk|.....kbbk...|....kkbbk...|....kkkkk...',
-    p: { a: '#2a2f3a', b: '#5a5f6e', c: '#a8b0c0', g: '#e8b85a' },
-    glow: { x: ['#fff099', '#ffffff', '#ffe0a0'], y: ['#ff6b2b', '#ffb833', '#ff8a3a'] },
-    aura: '#ffb833',
-  },
-};
+const SPR = ART.sprites;
 const ELITE_NAMES = { 'OXIDE HOUND': 'rust_hound', 'WAX INQUISITOR': 'seal_warden', 'RUNE REAVER': 'hex_weaver' };
 /** Sprite id for a warden/elite/record (elites share spriteId 'elite'; pick their own silhouette by id or name). */
 export const spriteIdOf = (b) => (SPR[b?.id] ? b.id : ELITE_NAMES[b?.name] ?? (SPR[b?.spriteId] ? b.spriteId : 'elite'));
-const VARIANTS = {
-  rust: { a: '#3a2418', b: '#8a4a2a', c: '#c97a4a', glow: { y: ['#ff6b2b', '#ff9a4a', '#c95d32'] }, aura: '#c95d32' },
-  frost: { a: '#1d3a4e', b: '#4a7a9a', c: '#a8e0ff', glow: { y: ['#5cc8ff', '#c0ecff', '#3a90d0'], x: ['#ffffff', '#e0f6ff', '#ffffff'] }, aura: '#5cc8ff' },
-  void: { a: '#241536', b: '#4b2a6e', c: '#9a66d8', glow: { y: ['#c466ff', '#e0a0ff', '#8a30d0'], x: ['#ffffff', '#f0d0ff', '#ffffff'] }, aura: '#c466ff' },
-};
 
+/** Sprite block with an optional rust/frost/void palette variant merged in. */
 function spriteDef(id, variant) {
   const base = SPR[id] ?? SPR.elite;
-  const v = VARIANTS[variant];
+  const v = ART.variants[variant];
   if (!v) return base;
-  const { glow, aura, ...pal } = v;
-  return { ...base, p: { ...base.p, ...pal }, glow: { ...base.glow, ...glow }, aura };
-}
-
-function spriteRows(def) {
-  return def.g.split('|').map((r) => (r.length === 24 ? r : r.padEnd(12, '.') + [...r.padEnd(12, '.')].reverse().join('')));
+  return { ...base, p: { ...base.p, ...v.p }, glow: { ...base.glow, ...v.glow }, aura: v.aura };
 }
 
 function colorAt(def, ch, x, frame) {
@@ -139,7 +71,7 @@ function colorAt(def, ch, x, frame) {
 export function spritePixels(id, variant) {
   const def = spriteDef(id, variant);
   const out = [];
-  spriteRows(def).forEach((row, y) => [...row].forEach((ch, x) => {
+  def.rows.forEach((row, y) => [...row].forEach((ch, x) => {
     const c = colorAt(def, ch, x, 0);
     if (c) out.push({ x, y, c });
   }));
@@ -155,7 +87,7 @@ function spriteFrame(id, variant, frame, tint) {
   cv.width = cv.height = 24;
   const ctx = cv.getContext('2d');
   const def = spriteDef(id, variant);
-  spriteRows(def).forEach((row, y) => [...row].forEach((ch, x) => {
+  def.rows.forEach((row, y) => [...row].forEach((ch, x) => {
     const c = colorAt(def, ch, x, frame);
     if (!c) return;
     ctx.fillStyle = tint || c;
@@ -218,7 +150,7 @@ function drawTorch(c, x, t) {
 }
 
 function bottomRow(id, variant) {
-  const rows = spriteRows(spriteDef(id, variant));
+  const { rows } = spriteDef(id, variant);
   for (let y = rows.length - 1; y >= 0; y--) if (/[^.]/.test(rows[y])) return y;
   return 23;
 }
@@ -327,26 +259,11 @@ export function createWardenView() {
 }
 
 // ---------- Title forge diorama ----------
-const ANVIL = [
-  '......kkkkkkkkkkkkkkkkk.',
-  'kkkkkkcccccccccccccccck.',
-  '.kbbbbbbbbbbbbbbbbbbbbk.',
-  '..kkkbbbbbbbbbbbbbbbbk..',
-  '.....kkkabbbbbbbbbakk...',
-  '........kabbbbbbbak.....',
-  '........kaabbbbbaak.....',
-  '.......kaaabbbbbaaak....',
-  '......kkaaaaaaaaaaakk...',
-  '.....kbbbbbbbbbbbbbbbk..',
-  '....kbbbbbbbbbbbbbbbbbk.',
-  '....kkkkkkkkkkkkkkkkkkk.',
-];
-const ANVIL_PAL = { k: K, a: '#2a2f3a', b: '#4a5262', c: '#a8b0c0' };
-
 export function drawAnvil(c, x0, y0, s) {
-  ANVIL.forEach((row, y) => [...row].forEach((ch, x) => {
+  const { rows, p } = ART.anvil;
+  rows.forEach((row, y) => [...row].forEach((ch, x) => {
     if (ch === '.') return;
-    c.fillStyle = ANVIL_PAL[ch];
+    c.fillStyle = p[ch];
     c.fillRect(x0 + x * s, y0 + y * s, s, s);
   }));
 }

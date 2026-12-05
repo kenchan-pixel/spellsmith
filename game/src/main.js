@@ -1,5 +1,5 @@
 /**
- * Application bootstrap wiring offline lexicon, pure state machine, UI renderer, FX layer, and controls.
+ * Application bootstrap wiring offline lexicon + pixel art, pure state machine, UI renderer, FX layer, and controls.
  */
 
 import { createForgeAudio } from './audio/forge-sfx.js';
@@ -7,6 +7,7 @@ import { getDailySeedCode, normalizeSeed } from './core/seeded-rng.js';
 import { createRunState, enterStarterDraft, setRunAscension } from './ui/actions.js';
 import { bindGameControls } from './ui/controls.js';
 import { createFx } from './ui/fx-canvas.js';
+import { parsePixelArt } from './ui/pixel-art.js';
 import { getWardenView } from './ui/pixel-sprites.js';
 import { esc, renderGame } from './ui/render.js';
 import { resetTutorialRun } from './ui/tutorial.js';
@@ -47,11 +48,16 @@ async function fetchData(name) {
   return res.text();
 }
 
-async function loadLexicon(rootEl) {
+async function loadAssets(rootEl) {
   for (;;) {
     rootEl.innerHTML = '<div class="booting">HEATING THE FORGE…</div>';
     try {
-      const [words, roots] = await Promise.all([fetchData('words.txt'), fetchData('roots.txt')]);
+      const [words, roots, pixels] = await Promise.all(['words.txt', 'roots.txt', 'pixels.txt'].map(fetchData));
+      try {
+        parsePixelArt(pixels);
+      } catch {
+        throw new Error('pixels.txt');
+      }
       return buildLexicon(words.split('\n'), roots);
     } catch (err) {
       rootEl.innerHTML = `<div class="booting boot-err" role="alert"><b>THE FORGE WON'T LIGHT</b><p>Could not load <code>data/${esc(err.message)}</code>. Serve the game folder over HTTP (e.g. <code>npx serve game</code>) and try again.</p><button type="button" class="btn cta" id="boot-retry">RETRY</button></div>`;
@@ -71,7 +77,7 @@ async function bootSpellsmith() {
   const params = new URLSearchParams(window.location.search);
   const initialSeed = params.get('seed') ? normalizeSeed(params.get('seed')).slice(0, 18) || getDailySeedCode() : getDailySeedCode();
 
-  const lexicon = await loadLexicon(rootEl);
+  const lexicon = await loadAssets(rootEl);
   const audio = createForgeAudio();
   const fx = createFx({ audio, warden: getWardenView(), appEl: rootEl });
 
