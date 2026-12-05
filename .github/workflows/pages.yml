@@ -3,8 +3,7 @@ name: Deploy game to GitHub Pages
 
 on:
   push:
-    # The PR branch is listed until it merges, so the playable page is live before review completes.
-    branches: [main, claude/starter-kits-layout-fix]
+    branches: [main]
     paths: ['game/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 

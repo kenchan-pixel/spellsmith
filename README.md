@@ -63,7 +63,7 @@ Deterministic packager writing `game/`, `screenshots/`, and canonical `dossier.j
 
 For a headless balance check, run `node scripts/verify-balance.mjs`.
 
-Word list credit — ENABLE (public domain), [Wordnik wordlist](https://github.com/wordnik/wordlist) (MIT), and [SCOWL / ESDB](https://wordlist.aspell.net) size 80 (Kevin Atkinson; complete third-party notices in [LICENSE](LICENSE) and [game/data/WORDLIST-NOTICES.txt](game/data/WORDLIST-NOTICES.txt)).
+Word list credit — ENABLE (public domain), [Wordnik wordlist](https://github.com/wordnik/wordlist) (MIT), and [SCOWL / ESDB](https://wordlist.aspell.net) size 80 (Kevin Atkinson; complete third-party notices in [LICENSE](LICENSE) and [game/data/WORDLIST-NOTICES.txt](game/data/WORDLIST-NOTICES.txt)). The list ships packed as `game/data/words.txt`, one line per initial letter with words separated by spaces.
 
 ---
 
