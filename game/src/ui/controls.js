@@ -4,7 +4,8 @@
 
 import * as A from './actions.js';
 import { getDailySeedCode, normalizeSeed, randomSeedCode } from '../core/seeded-rng.js';
-import { finishTutorial } from './tutorial.js';
+import { scrapInfo } from './render.js';
+import { finishTutorial, replayTutorial } from './tutorial.js';
 
 const rectOf = (root, sel) => root.querySelector(sel)?.getBoundingClientRect() ?? null;
 
@@ -32,7 +33,8 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
 
   function afterTurn(prev, next, castHazards) {
     const hz = castHazards?.length ? castHazards : diffHazards(prev, next);
-    if (hz.length && next.phase === 'battle') setTimeout(() => fx.onHazard(hz, rectOf(rootEl, '.stage-frame')), 260);
+    if (hz.length && next.phase === 'battle') fx.later(() => fx.onHazard(hz, rectOf(rootEl, '.stage-frame')), 260);
+    else if (prev.phase === 'battle' && next.phase === 'summary' && next.outcome !== 'victory') fx.onDefeat(rectOf(rootEl, '.anvil-panel'));
   }
 
   function forgeResult(prev, next) {
@@ -73,8 +75,9 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
       hazardsHit: [],
       embersEarned: gained > 0 ? gained : 0,
     };
-    fx.onCast(meta, bossRect, { anvilRect, relicRects });
-    if (meta.isLethal || (prev.boss && prev.phase === 'battle' && next.phase !== 'battle')) setTimeout(() => fx.onBossDefeat(prev.boss, stageRect), 60);
+    const zeroLabel = ev.afterBoss === 0 && ev.valid ? ev.bossModifiers?.find((m) => /SILENCE|VOID/.test(m.kind))?.kind ?? ev.bossRuleNote?.split(':')[0] ?? 'NO DAMAGE' : 'BLOCKED';
+    fx.onCast(meta, bossRect, { anvilRect, relicRects, zeroLabel });
+    if (meta.isLethal) fx.later(() => fx.onBossDefeat(prev.boss, stageRect), 60);
     else afterTurn(prev, next, meta.hazardsHit);
   }
 
@@ -90,7 +93,7 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
     const list = [...rootEl.querySelectorAll(`[data-fk^="${prefix}"]:not([disabled])`)];
     if (!list.length) return;
     const i = list.indexOf(document.activeElement);
-    list[(i + dir + list.length) % list.length].focus();
+    list[i < 0 ? (dir > 0 ? 0 : list.length - 1) : (i + dir + list.length) % list.length].focus();
   }
 
   const CLICK = {
@@ -101,7 +104,17 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
     'random-seed': () => restartRun(randomSeedCode(), 'title'),
     'daily-seed': () => restartRun(getDailySeedCode(), 'title'),
     'enter-forge': startRun,
-    'restart-seed': () => (restartRun(randomSeedCode(), 'draft'), audio.playDraft()),
+    'restart-seed': (s, f) => {
+      // Mid-run NEW needs a second click within 3 s; it then goes to the title so seed/ascension can be chosen.
+      if (RUN_PHASES.includes(s.phase) && !f.confirmNew) {
+        clearTimeout(confirmTimer);
+        confirmTimer = setTimeout(() => getFlags().confirmNew && setFlags({ ...getFlags(), confirmNew: false }), 3000);
+        return setFlags({ ...f, confirmNew: true });
+      }
+      clearTimeout(confirmTimer);
+      restartRun(randomSeedCode(), 'title');
+    },
+    'replay-tutorial': (s, f) => (replayTutorial(), setFlags({ ...f, showRules: false })),
     'new-run': () => (restartRun(randomSeedCode(), 'draft'), audio.playDraft()),
     'replay-seed': (s) => (restartRun(s.seed, 'draft'), audio.playDraft()),
     'go-title': (s) => restartRun(s.seed, 'title'),
@@ -111,10 +124,12 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
     'unforge-pos': (s, f, t) => (audio.playReturn(), setState(A.unforgeTileAt(s, Number(t.dataset.pos)))),
     shuffle: (s) => (audio.playShuffle(), setState(A.shuffleRackOrder(s))),
     clear: (s) => (audio.playReturn(), setState(A.clearAnvilTiles(s))),
+    'cancel-reforge': (s) => (audio.playReturn(), setState(A.toggleReforgeMode(s, false))),
     'toggle-reforge': (s) => setState(A.toggleReforgeMode(s)),
     'confirm-reforge': (s) => (audio.playReforge(), setState(A.commitReforgeSwap(s))),
     'cast-word': handleCast,
     'scrap-turn': (s) => {
+      if (s.reforgeMode || !scrapInfo(s).allowed) return;
       const next = A.scrapTurnFallback(s);
       audio.playReturn();
       setState(next);
@@ -142,6 +157,7 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
       audio.playReforge();
       setState(A.chooseShrineOption(s, t.dataset.opt));
     },
+    'shrine-back': (s, f) => setFlags({ ...f, shrinePick: false }),
     'shrine-relic': (s, f, t) => {
       flags_(f, { shrinePick: false });
       audio.playReforge();
@@ -149,9 +165,37 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
     },
     'replace-drop': (s, f, t) => (audio.playShopBuy(), setState(A.resolveRelicReplace(s, t.dataset.relicId))),
     'replace-decline': (s) => (audio.playReturn(), setState(A.resolveRelicReplace(s, null))),
+    'replace-cancel': (s) => (audio.playReturn(), setState(A.resolveRelicReplace(s, '__cancel__'))),
   };
   // Update flags without an extra render (the following setState renders).
   const flags_ = (f, patch) => Object.assign(f, patch);
+  const RUN_PHASES = ['draft', 'map', 'shop', 'rest', 'shrine', 'battle'];
+  let confirmTimer = 0;
+  const TILE = /^(forge-rack|unforge-pos)$/;
+
+  // The seed draft lives in flags (no re-render) so ascension/SFX/codex re-renders keep what was typed.
+  rootEl.addEventListener('input', (e) => {
+    if (e.target.id === 'seed-input') getFlags().seedDraft = e.target.value;
+  });
+
+  // Focusable relic tooltip: full rule + example for [data-tip] on hover or keyboard focus.
+  const tip = document.createElement('div');
+  tip.id = 'tip';
+  tip.setAttribute('role', 'tooltip');
+  tip.hidden = true;
+  document.body.appendChild(tip);
+  const showTip = (e) => {
+    const t = e.target.closest?.('[data-tip]');
+    tip.hidden = !t;
+    if (!t) return;
+    tip.textContent = t.dataset.tip;
+    const r = t.getBoundingClientRect();
+    tip.style.left = `${Math.max(4, Math.min(innerWidth - tip.offsetWidth - 4, r.left))}px`;
+    tip.style.top = `${r.top - tip.offsetHeight - 6 < 4 ? r.bottom + 6 : r.top - tip.offsetHeight - 6}px`;
+  };
+  rootEl.addEventListener('mouseover', showTip);
+  rootEl.addEventListener('focusin', showTip);
+  for (const ev of ['mouseleave', 'focusout', 'click']) rootEl.addEventListener(ev, () => (tip.hidden = true));
 
   rootEl.addEventListener('click', (event) => {
     const t = event.target.closest('[data-action]');
@@ -170,13 +214,26 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
   window.addEventListener('keydown', (event) => {
     const state = getState();
     const flags = getFlags();
-    const tag = document.activeElement?.tagName;
+    const active = document.activeElement;
+    const tag = active?.tagName;
     const key = event.key;
     if (tag === 'INPUT' && key !== 'Enter') return;
-    // A held Enter must not auto-confirm the 0-DMG warning or chain casts.
-    if (event.repeat && key === 'Enter') return event.preventDefault();
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const stop = () => event.preventDefault();
+    // Auto-repeat only for typing/undo in battle and arrow navigation; never for spending or screen-changing keys.
+    if (event.repeat && !key.startsWith('Arrow') && !(state.phase === 'battle' && (key === 'Backspace' || /^[a-zA-Z]$/.test(key)))) {
+      if (key !== 'Tab') stop();
+      return;
+    }
+    const modal = flags.showRules || state.pendingRelicReplace;
+    if (key === 'Tab' && modal) {
+      stop();
+      const items = [...[...rootEl.querySelectorAll('.modal-back')].at(-1).querySelectorAll('button:not([disabled]):not([tabindex="-1"]), [tabindex="0"]')];
+      const i = items.indexOf(active);
+      return items.at(event.shiftKey ? (i <= 0 ? -1 : i - 1) : (i + 1) % items.length)?.focus();
+    }
+    // A keyboard-focused menu/dialog button activates natively on Enter/Space.
+    if ((key === 'Enter' || key === ' ') && tag === 'BUTTON' && !TILE.test(active.dataset.action ?? '') && active.matches(':focus-visible')) return;
 
     if (key === '?' || (key === '/' && event.shiftKey)) {
       stop();
@@ -188,7 +245,7 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
     }
     if (state.pendingRelicReplace) {
       if (/^[1-9]$/.test(key)) stop(), pickChoice(`d${key}`);
-      else if (key === 'Escape') stop(), CLICK['replace-decline'](state);
+      else if (key === 'Escape') stop(), CLICK[state.pendingRelicSource?.source === 'shop' ? 'replace-cancel' : 'replace-decline'](state);
       else if (key === 'ArrowDown' || key === 'ArrowRight') stop(), moveFocus(1, 'd');
       else if (key === 'ArrowUp' || key === 'ArrowLeft') stop(), moveFocus(-1, 'd');
       return;
@@ -197,7 +254,7 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
     const phase = state.phase;
     if (phase === 'title') {
       // Let a focused menu button (e.g. DAILY) handle its own Enter activation.
-      if (key === 'Enter' && tag !== 'BUTTON') stop(), startRun();
+      if (key === 'Enter') stop(), startRun();
       else if (tag !== 'INPUT' && (key === 'ArrowLeft' || key === 'ArrowRight')) stop(), setAscension(Math.max(0, Math.min(5, (state.ascension ?? 0) + (key === 'ArrowRight' ? 1 : -1))));
       else if (tag !== 'INPUT' && /^[0-5]$/.test(key)) stop(), setAscension(Number(key));
       return;
@@ -213,24 +270,27 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
       else if (key === 'ArrowLeft' || key === 'ArrowUp') stop(), moveFocus(-1, 'c');
       else if (phase === 'shop' && key.toLowerCase() === 'r') stop(), rootEl.querySelector('[data-action="reroll"]:not([disabled])')?.click();
       else if (phase === 'shop' && (key === 'Escape' || key.toLowerCase() === 'l')) stop(), CLICK['leave-shop'](state);
-      else if (phase === 'shrine' && key === 'Escape' && flags.shrinePick) stop(), setFlags({ ...flags, shrinePick: false });
+      else if (phase === 'shrine' && key === 'Escape' && flags.shrinePick) stop(), CLICK['shrine-back'](state, flags);
       return;
     }
     if (phase === 'summary') {
-      if (key === 'Enter' && tag !== 'BUTTON') stop(), CLICK['new-run']();
+      if (key === 'Enter') stop(), CLICK['new-run']();
       else if (key.toLowerCase() === 'r') stop(), CLICK['replay-seed'](state);
       else if (key.toLowerCase() === 't') stop(), CLICK['go-title'](state);
       return;
     }
     if (phase !== 'battle') return;
 
-    if (key === 'Tab') return stop(), setState(A.toggleReforgeMode(state));
+    if (key === 'Tab') {
+      // Tab = Reforge only from the board (body, tiles, mouse-focused battle controls); keyboard focus navigation stays native.
+      const board = !active || active === document.body || TILE.test(active.dataset?.action ?? '') || (!active.matches(':focus-visible') && !!active.closest('.main'));
+      if (event.shiftKey || !board) return;
+      return stop(), setState(A.toggleReforgeMode(state));
+    }
     if (key === ' ') return stop(), CLICK.shuffle(state);
     if (key === 'Escape') {
       stop();
-      if (rootEl.querySelector('.tut')) return CLICK['tut-skip'](state, flags);
-      if (state.reforgeMode) return setState(A.toggleReforgeMode(state, false));
-      return CLICK.clear(state);
+      return CLICK[state.reforgeMode ? 'cancel-reforge' : 'clear'](state);
     }
     if (key === 'Backspace') return stop(), audio.playReturn(), setState(A.popLastForgedTile(state));
     if (key === 'Enter') {
@@ -238,7 +298,7 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
       return state.reforgeMode ? CLICK['confirm-reforge'](state) : handleCast();
     }
     if (key === '0') {
-      if (!state.reforgeMode && (state.reforgesLeft === 0 || !A.hasAnyPlayableWord(state))) stop(), CLICK['scrap-turn'](state);
+      if (!state.reforgeMode && scrapInfo(state).allowed) stop(), CLICK['scrap-turn'](state);
       return;
     }
     if (/^[1-9]$/.test(key)) return stop(), forgeResult(state, A.forgeTileByRackIndex(state, Number(key) - 1));

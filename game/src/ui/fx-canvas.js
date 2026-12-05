@@ -9,6 +9,9 @@ const CRIT = '#fff099';
 const EMBER = '#ff6b2b';
 const PIERCE = '#38e59a';
 const HAZ = { rust: '#c95d32', hex: '#c466ff', lock: '#5cc8ff', frost: '#5cc8ff' };
+// Engine hazard kinds are UPPERCASE and may be compound (LOCK_CONS).
+const hzName = (k) => String(k ?? '').toLowerCase().split('_')[0];
+const hzCol = (k) => HAZ[hzName(k)] ?? '#e63946';
 
 export function createFx({ audio, warden, appEl }) {
   const cv = document.createElement('canvas');
@@ -21,6 +24,12 @@ export function createFx({ audio, warden, appEl }) {
   const frames = [];
   let raf = 0;
   let last = 0;
+  const timers = new Set();
+  /** setTimeout that is cancelled by reset() (e.g. when a new encounter starts). */
+  const later = (fn, ms) => {
+    const id = setTimeout(() => (timers.delete(id), fn()), ms);
+    timers.add(id);
+  };
 
   const zoom = () => appEl.getBoundingClientRect().width / 1280 || 1;
   function resize() {
@@ -59,7 +68,7 @@ export function createFx({ audio, warden, appEl }) {
 
   function callout(text, color = GOLD, rect, delay = 0) {
     const r = rect ?? appEl.getBoundingClientRect();
-    setTimeout(() => popup(text, r.left + r.width / 2, r.top + r.height * 0.32, { color, s: 6, dur: 440, rise: 18, big: true }), delay);
+    later(() => popup(text, r.left + r.width / 2, r.top + r.height * 0.32, { color, s: 6, dur: 440, rise: 18, big: true }), delay);
   }
 
   function frame(rect, color, dur = 240) {
@@ -107,7 +116,7 @@ export function createFx({ audio, warden, appEl }) {
       c.strokeStyle = f.color;
       const w = Math.max(2, Math.round(3 * z));
       c.lineWidth = w;
-      const g = Math.round(t * 6 * z);
+      const g = REDUCED ? 0 : Math.round(t * 6 * z);
       c.strokeRect(f.r.left - g, f.r.top - g, f.r.width + g * 2, f.r.height + g * 2);
     }
     for (let i = texts.length - 1; i >= 0; i--) {
@@ -140,6 +149,12 @@ export function createFx({ audio, warden, appEl }) {
     popup,
     callout,
     shake,
+    later,
+    reset() {
+      timers.forEach(clearTimeout);
+      timers.clear();
+      parts.length = texts.length = frames.length = 0;
+    },
     onTileForge(rackIndex, tile, wordLen = 1, tileRect) {
       audio.playAnvilClang?.(tile?.tier ?? 1, wordLen);
       if (tileRect) {
@@ -159,17 +174,18 @@ export function createFx({ audio, warden, appEl }) {
         burst(x, y, meta.pierced ? 22 : 14, meta.pierced ? [PIERCE, '#b8ffd8', CRIT] : [EMBER, GOLD, CRIT], 260);
       }
       const big = dmg >= 25 || meta.isLethal;
-      popup(dmg > 0 ? `-${dmg}` : 'BLOCKED', x, bossRect ? bossRect.top + bossRect.height * 0.45 : y, { color: dmg <= 0 ? '#7d6d7a' : big ? CRIT : GOLD, s: big ? 7 : 5, big, rise: 40 });
+      popup(dmg > 0 ? `-${dmg}` : ctx.zeroLabel ?? 'BLOCKED', x, bossRect ? bossRect.top + bossRect.height * 0.45 : y, { color: dmg <= 0 ? '#948592' : big ? CRIT : GOLD, s: big ? 7 : 5, big, rise: 40 });
       const calls = [];
       if (meta.isLethal) calls.push(['LETHAL!', '#e63946']);
       else if (meta.pierced) calls.push(['PIERCE!', PIERCE]);
-      if (meta.isPalindrome) calls.push(['PALINDROME ×3!', '#c466ff']);
+      const mirror = (meta.triggers ?? []).find((tr) => tr.relicId === 'mirror_die');
+      if (meta.isPalindrome) calls.push([mirror?.label ? `PALINDROME ${mirror.label}!` : 'PALINDROME!', '#c466ff']);
       if ((meta.word?.length ?? 0) >= 7) calls.push(['OVERFORGE!', EMBER]);
       if (meta.embersEarned > 0) calls.push([`+${meta.embersEarned} EMBERS`, GOLD]);
       calls.forEach(([t, col], i) => callout(t, col, ctx.anvilRect, 80 + i * 150));
       (meta.triggers ?? []).forEach((tr, i) => {
         const r = ctx.relicRects?.get(tr.relicId);
-        setTimeout(() => {
+        later(() => {
           audio.playRelicPing?.(i);
           if (!r) return;
           frame(r, GOLD, 260);
@@ -180,12 +196,11 @@ export function createFx({ audio, warden, appEl }) {
     onHazard(hazardsHit, bossRect) {
       if (!hazardsHit?.length) return;
       audio.playHazardWarning?.();
-      const kind = hazardsHit[0].kind;
-      warden?.pulse(HAZ[kind] ?? '#e63946');
+      warden?.pulse(hzCol(hazardsHit[0].kind));
       const { x } = center(bossRect);
       hazardsHit.forEach((h, i) => {
-        const label = `${String(h.kind).toUpperCase()} ${(h.letters ?? []).join('')}`.trim();
-        setTimeout(() => popup(label, x, (bossRect?.bottom ?? 200) - 8, { color: HAZ[h.kind] ?? '#e63946', s: 3, dur: 420, rise: 20 }), i * 120);
+        const label = `${hzName(h.kind).toUpperCase()} ${(h.letters ?? []).join('')}`.trim();
+        later(() => popup(label, x, (bossRect?.bottom ?? 200) - 8, { color: hzCol(h.kind), s: 3, dur: 420, rise: 20 }), i * 120);
       });
     },
     onBossDefeat(boss, stageRect) {
@@ -210,6 +225,11 @@ export function createFx({ audio, warden, appEl }) {
       const { x, y } = center(stageRect);
       burst(x, y, 30, [GOLD, CRIT, '#ffffff'], 320, 0.45);
       callout(boss?.isElite ? 'ELITE FELLED!' : 'WARDEN FELLED!', GOLD, stageRect ? { left: stageRect.left, top: stageRect.top + 40, width: stageRect.width + 360, height: stageRect.height } : null, 120);
+    },
+    onDefeat(rect) {
+      audio.playDefeat?.();
+      shake(appEl);
+      callout('OUT OF TURNS', '#ff5c6a', rect, 120);
     },
     onShopBuy(rect) {
       audio.playShopBuy?.();

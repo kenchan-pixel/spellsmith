@@ -21,9 +21,15 @@ const ICONS = {
   star: '....kk....|...khhk...|kkkkhhkkkk|khhhhhhhhk|.khhhhhhk.|..khhhhk..|.khhkkhhk.|.khk..khk.|.kk....kk.',
   hourglass: 'kkkkkkkkkk|kbbbbbbbbk|.kwhhhhwk.|..kwhhwk..|...kwhk...|...kwwk...|..kwwhwk..|.kwhhhhwk.|kbbbbbbbbk|kkkkkkkkkk',
   fort: 'k.k.kk.k.k|kkkkkkkkkk|kssssssssk|kssskksssk|ksskeekssk|ksskeekssk|ksskeekssk|kkkkkkkkkk',
+  prefix_anvil: 'e.........|ee........|kkkkkkkkk.|kwsssssssk|.kkssssskk|...kssk...|...kssk...|..kssssk..|.kkkkkkkk.',
+  suffix_forge: '...kkkk...|...kbbk...|.kkkkkkkk.|kbbbbbbbbk|kbkkkkkkbk|kbkehhekbk|kbkeheekbk|kbkkkkkkbk|kbbbbbbbbk|kkkkkkkkkk',
+  echo_rune: '..kkkkkk..|.kvvvvvvk.|kvwvvvvwvk|kvwwvvwwvk|kvwvwwvwvk|kvwvvvvwvk|kvwvvvvwvk|.kvvvvvvk.|..kkkkkk..',
+  twin_runes: '|kkkk..kkkk|kssk..kssk|khsk..khsk|khsk..khsk|khhk..khhk|kssk..kssk|kkkk..kkkk',
 };
+// Per-relic palette swaps (pairs of from→to palette keys) so relics sharing a base icon stay distinguishable.
+const TINT = { twin_tongs: 'sh', colossus_hammer: 'sr', starmetal_core: 'cv', quench_oil: 'cr', alchemist_gem: 'ch', ember_tongs: 'er', seer_eye: 'vh', alphabet_sigil: 'rc', mirror_die: 'hv', obsidian_skull: 'wv', patient_crucible: 'he', cadence_bell: 'hc', ward_key: 'hc', miser_purse: 'he' };
 const ALIAS = { prefix: 'scroll', suffix: 'feather', ingot: 'coin', bow: 'key', spark: 'flame', tongs: 'hammer', lens: 'eye', echo: 'bell', prism: 'gem', seal: 'book', clasp: 'key', bellows: 'flame', elite: 'skull', shop: 'coin', rest: 'flame', shrine: 'eye', embers: 'flame', temper: 'hammer', transmute: 'mirror', gold_vein: 'gem', pass: 'feather', gild: 'star' };
-const NAMES = Object.keys(ICONS);
+const NAMES = Object.keys(ICONS).slice(0, 15);
 
 export function iconName(name) {
   if (ICONS[name]) return name;
@@ -33,16 +39,20 @@ export function iconName(name) {
   return NAMES[h % NAMES.length];
 }
 
-export function iconURL(name) {
+export function iconURL(name, tint = '') {
   const n = iconName(name);
-  return cachedURL(`i${n}`, 10, 10, (c) => {
+  const sw = Object.fromEntries((tint.match(/../g) ?? []).map(([a, b]) => [a, b]));
+  return cachedURL(`i${n}${tint}`, 10, 10, (c) => {
     ICONS[n].split('|').forEach((row, y) => [...row].forEach((ch, x) => {
       if (!PAL[ch]) return;
-      c.fillStyle = PAL[ch];
+      c.fillStyle = PAL[sw[ch] ?? ch];
       c.fillRect(x, y, 1, 1);
     }));
   });
 }
 
 /** `<img>` pixel icon; size in CSS px (multiples of 10 stay crisp). */
-export const pxIcon = (name, size = 30, cls = '') => `<img class="pxi ${cls}" src="${iconURL(name)}" width="${size}" height="${size}" alt="">`;
+export const pxIcon = (name, size = 30, cls = '', tint = '') => `<img class="pxi ${cls}" src="${iconURL(name, tint)}" width="${size}" height="${size}" alt="">`;
+
+/** Relic icon: a dedicated sprite keyed by relic id when one exists, else the shared icon with a per-relic tint. */
+export const relicIcon = (r, size = 20) => pxIcon(ICONS[r?.id] ? r.id : r?.icon, size, '', TINT[r?.id] ?? '');

@@ -11,6 +11,24 @@ let done = (() => {
   }
 })();
 let latched = 0;
+let anchor = null; // first tutorial fight: { key, t }
+
+/** Per-run reset (called whenever a new run state is created). */
+export function resetTutorialRun() {
+  latched = 0;
+  anchor = null;
+}
+
+/** Codex "Replay tutorial": shows the bubbles again from the next battle turn. */
+export function replayTutorial() {
+  done = false;
+  resetTutorialRun();
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
 
 export function finishTutorial() {
   done = true;
@@ -24,13 +42,16 @@ export function finishTutorial() {
 /** 0 = hidden, otherwise the step to show for this battle state. */
 export function tutorialStep(state, evalResult) {
   if (done || state.phase !== 'battle' || state.boss?.isElite) return 0;
-  if (state.actIndex > 0 || state.turn > 2) {
+  const key = `${state.actIndex}|${state.boss?.id}`;
+  anchor ??= { key, t: state.turn };
+  const turn = state.turn - anchor.t + 1;
+  if (key !== anchor.key || turn > 2) {
     if (latched) finishTutorial();
     return 0;
   }
-  const step = state.turn === 2 ? 3 : evalResult?.valid ? 2 : 1;
+  const step = turn === 2 ? 3 : evalResult?.valid ? 2 : 1;
   latched = Math.max(latched, step);
-  return state.turn === 1 ? Math.max(step, Math.min(latched, 2)) : 3;
+  return turn === 1 ? Math.max(step, Math.min(latched, 2)) : 3;
 }
 
 const STEPS = [

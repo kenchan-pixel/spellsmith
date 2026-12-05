@@ -36,6 +36,9 @@ export const leaveShop = E.leaveShop ?? id;
 export const chooseRestOption = (s, opt, letter) => E.chooseRestOption(s, letter ? `${opt}:${letter}` : opt);
 export const chooseShrineOption = (s, opt, relicId) => E.chooseShrineOption(s, relicId ? `${opt}:${relicId}` : opt);
 export const resolveRelicReplace = E.resolveRelicReplace ?? id;
+/** Newer-engine helpers (feature-detected; null → UI falls back to its own derivation). */
+export const getGradeTable = (s) => (typeof E.getGradeTable === 'function' ? E.getGradeTable(s) : null);
+export const getScrapInfo = (s) => (typeof E.getScrapInfo === 'function' ? E.getScrapInfo(s) : null);
 
 /** records.js is owned by Track A; loaded lazily so the UI works before it exists. */
 export const records = { mod: null };

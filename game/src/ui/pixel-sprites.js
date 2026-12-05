@@ -4,7 +4,10 @@
 
 const CH = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!-+×.:/?'%*@^";
 const FD = 'ehjlphe4c4444eeh1248vu11e11u26aiv22vgu11heegguhhev124888ehhehheehhf11eehhvhhhuhhuhhuehgggheuhhhhhuvgguggvvggugggehgnhhfhhhvhhhe44444e72222ichikokihggggggvhrllhhhhhpljhhehhhhheuhhugggehhhliduhhukihfgge11uv444444hhhhhhehhhhha4hhhlllahha4ahhhha4444v1248gv4444404000e000044v4400ha4ah00000004040004011248ggeh124044400000pp248jj36cv6coevlvea0013ms80';
-export const REDUCED = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const mq = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+/** Live binding: follows OS reduced-motion changes without a reload. */
+export let REDUCED = !!mq?.matches;
+mq?.addEventListener?.('change', (e) => (REDUCED = e.matches));
 
 export const textWidth = (t, s = 1) => Math.max(0, String(t).length * 6 - 1) * s;
 
@@ -246,8 +249,9 @@ export function createWardenView() {
 
   function draw(now) {
     c.drawImage(stageBackdrop(), 0, 0);
-    drawTorch(c, 3, now);
-    drawTorch(c, 39, now + 170);
+    const t = REDUCED ? 0 : now;
+    drawTorch(c, 3, t);
+    drawTorch(c, 39, t + 170);
     const o = spriteOrigin(id, variant);
     const frame = REDUCED ? 0 : Math.floor(now / 240) % 3;
     const bob = REDUCED ? 0 : frame === 1 ? -1 : 0;
@@ -259,15 +263,15 @@ export function createWardenView() {
     c.fillRect(o.x + 5, 28, 14, 1);
     c.fillRect(o.x + 7, 29, 10, 1);
     if (!hidden) {
-      if (pulse && now < pulse.until) {
+      if (pulse && now < pulse.until && !REDUCED) {
         const a = (pulse.until - now) / 420;
         c.globalAlpha = Math.min(1, a * 1.4);
         const halo = spriteFrame(id, variant, 0, pulse.color);
         for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) c.drawImage(halo, x + dx, y + dy);
         c.globalAlpha = 1;
       }
-      c.drawImage(spriteFrame(id, variant, frame, now < flashUntil ? '#ffffff' : ''), x, y);
-      drawExtras(c, id, now, x, y);
+      c.drawImage(spriteFrame(id, variant, frame, now < flashUntil && !REDUCED ? '#ffffff' : ''), x, y);
+      drawExtras(c, id, t, x, y);
     }
     raf = cv.isConnected ? requestAnimationFrame(draw) : 0;
   }
@@ -275,7 +279,7 @@ export function createWardenView() {
   return {
     canvas: cv,
     set(nextId, nextVariant, key) {
-      if (key !== fightKey) hidden = false;
+      if (key !== fightKey) [hidden, flashUntil, knockStart, pulse] = [false, 0, -1e9, null];
       fightKey = key;
       id = SPR[nextId] ? nextId : 'elite';
       variant = nextVariant ?? 'default';
@@ -347,9 +351,10 @@ export function createTitleStage() {
     if (embers.length < 90) embers.push({ x, y, vx, vy, life, max: life, col });
   }
 
-  function draw(now) {
-    const dt = Math.min(50, now - (last || now)) / 1000;
-    last = now;
+  function draw(ts) {
+    const dt = Math.min(50, ts - (last || ts)) / 1000;
+    last = ts;
+    const now = REDUCED ? 0 : ts;
     c.clearRect(0, 0, W, H);
     const g = c.createRadialGradient(80, 34, 2, 80, 34, 60);
     g.addColorStop(0, 'rgba(255,120,40,0.35)');
@@ -379,8 +384,8 @@ export function createTitleStage() {
       if (!REDUCED && Math.random() < 0.18) spawn(bx + 2 + Math.random() * 4, 27, (Math.random() - 0.5) * 6, -10 - Math.random() * 10, 1.6, '#ffb833');
     }
     if (!REDUCED && Math.random() < 0.25) spawn(72 + Math.random() * 16, 14, (Math.random() - 0.5) * 8, -8 - Math.random() * 12, 2.2, '#ff6b2b');
-    if (!REDUCED && now - lastBurst > 1700) {
-      lastBurst = now;
+    if (!REDUCED && ts - lastBurst > 1700) {
+      lastBurst = ts;
       for (let i = 0; i < 12; i++) spawn(80, 14, (Math.random() - 0.5) * 60, -20 - Math.random() * 30, 0.6, i % 2 ? '#fff099' : '#ffb833');
     }
     for (let i = embers.length - 1; i >= 0; i--) {

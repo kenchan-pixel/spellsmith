@@ -128,6 +128,9 @@ export function createForgeAudio() {
       noise(0.35, 900, 0.1, 0, 'lowpass');
       [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, i === 3 ? 0.3 : 0.11, 'square', 0.04, 0.12 + i * 0.1));
     },
+    playDefeat() {
+      [392, 311.13, 233.08].forEach((f, i) => tone(f, i === 2 ? 0.4 : 0.16, 'sawtooth', 0.045, i * 0.16, f * 0.94));
+    },
     playDraft() {
       tone(440, 0.11, 'triangle', 0.06, 0);
       tone(659.25, 0.16, 'triangle', 0.07, 0.08);
