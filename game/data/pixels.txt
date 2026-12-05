@@ -1,0 +1,1138 @@
+; SPELLSMITH pixel art, parsed once at boot by src/ui/pixel-art.js.
+; "[kind name]" opens a block. Inside a block, lines starting with a keyword set colours:
+;   pal a=#hex ...    palette letter -> colour
+;   right a=#hex ...  sprite palette override for the right half (x >= 12)
+;   glow x=#a,#b,#c   3-frame animated colour cycle
+;   aura #hex         sprite aura colour
+; Every other line is one pixel row. "." is transparent; "k" is the outline colour; "#" sets a font pixel.
+
+; ---------- 5x7 pixel font ----------
+[glyph 0]
+.###.
+#...#
+#..##
+#.#.#
+##..#
+#...#
+.###.
+
+[glyph 1]
+..#..
+.##..
+..#..
+..#..
+..#..
+..#..
+.###.
+
+[glyph 2]
+.###.
+#...#
+....#
+...#.
+..#..
+.#...
+#####
+
+[glyph 3]
+####.
+....#
+....#
+.###.
+....#
+....#
+####.
+
+[glyph 4]
+...#.
+..##.
+.#.#.
+#..#.
+#####
+...#.
+...#.
+
+[glyph 5]
+#####
+#....
+####.
+....#
+....#
+#...#
+.###.
+
+[glyph 6]
+.###.
+#....
+#....
+####.
+#...#
+#...#
+.###.
+
+[glyph 7]
+#####
+....#
+...#.
+..#..
+.#...
+.#...
+.#...
+
+[glyph 8]
+.###.
+#...#
+#...#
+.###.
+#...#
+#...#
+.###.
+
+[glyph 9]
+.###.
+#...#
+#...#
+.####
+....#
+....#
+.###.
+
+[glyph A]
+.###.
+#...#
+#...#
+#####
+#...#
+#...#
+#...#
+
+[glyph B]
+####.
+#...#
+#...#
+####.
+#...#
+#...#
+####.
+
+[glyph C]
+.###.
+#...#
+#....
+#....
+#....
+#...#
+.###.
+
+[glyph D]
+####.
+#...#
+#...#
+#...#
+#...#
+#...#
+####.
+
+[glyph E]
+#####
+#....
+#....
+####.
+#....
+#....
+#####
+
+[glyph F]
+#####
+#....
+#....
+####.
+#....
+#....
+#....
+
+[glyph G]
+.###.
+#...#
+#....
+#.###
+#...#
+#...#
+.####
+
+[glyph H]
+#...#
+#...#
+#...#
+#####
+#...#
+#...#
+#...#
+
+[glyph I]
+.###.
+..#..
+..#..
+..#..
+..#..
+..#..
+.###.
+
+[glyph J]
+..###
+...#.
+...#.
+...#.
+...#.
+#..#.
+.##..
+
+[glyph K]
+#...#
+#..#.
+#.#..
+##...
+#.#..
+#..#.
+#...#
+
+[glyph L]
+#....
+#....
+#....
+#....
+#....
+#....
+#####
+
+[glyph M]
+#...#
+##.##
+#.#.#
+#.#.#
+#...#
+#...#
+#...#
+
+[glyph N]
+#...#
+#...#
+##..#
+#.#.#
+#..##
+#...#
+#...#
+
+[glyph O]
+.###.
+#...#
+#...#
+#...#
+#...#
+#...#
+.###.
+
+[glyph P]
+####.
+#...#
+#...#
+####.
+#....
+#....
+#....
+
+[glyph Q]
+.###.
+#...#
+#...#
+#...#
+#.#.#
+#..#.
+.##.#
+
+[glyph R]
+####.
+#...#
+#...#
+####.
+#.#..
+#..#.
+#...#
+
+[glyph S]
+.####
+#....
+#....
+.###.
+....#
+....#
+####.
+
+[glyph T]
+#####
+..#..
+..#..
+..#..
+..#..
+..#..
+..#..
+
+[glyph U]
+#...#
+#...#
+#...#
+#...#
+#...#
+#...#
+.###.
+
+[glyph V]
+#...#
+#...#
+#...#
+#...#
+#...#
+.#.#.
+..#..
+
+[glyph W]
+#...#
+#...#
+#...#
+#.#.#
+#.#.#
+#.#.#
+.#.#.
+
+[glyph X]
+#...#
+#...#
+.#.#.
+..#..
+.#.#.
+#...#
+#...#
+
+[glyph Y]
+#...#
+#...#
+.#.#.
+..#..
+..#..
+..#..
+..#..
+
+[glyph Z]
+#####
+....#
+...#.
+..#..
+.#...
+#....
+#####
+
+[glyph !]
+..#..
+..#..
+..#..
+..#..
+..#..
+.....
+..#..
+
+[glyph -]
+.....
+.....
+.....
+.###.
+.....
+.....
+.....
+
+[glyph +]
+.....
+..#..
+..#..
+#####
+..#..
+..#..
+.....
+
+[glyph ×]
+.....
+#...#
+.#.#.
+..#..
+.#.#.
+#...#
+.....
+
+[glyph .]
+.....
+.....
+.....
+.....
+.....
+.....
+..#..
+
+[glyph :]
+.....
+..#..
+.....
+.....
+.....
+..#..
+.....
+
+[glyph /]
+....#
+....#
+...#.
+..#..
+.#...
+#....
+#....
+
+[glyph ?]
+.###.
+#...#
+....#
+...#.
+..#..
+.....
+..#..
+
+[glyph ']
+..#..
+..#..
+.....
+.....
+.....
+.....
+.....
+
+[glyph %]
+##..#
+##..#
+...#.
+..#..
+.#...
+#..##
+#..##
+
+[glyph *]
+...##
+..##.
+.##..
+#####
+..##.
+.##..
+##...
+
+[glyph @]
+.###.
+#####
+#.#.#
+#####
+.###.
+.#.#.
+.....
+
+[glyph ^]
+.....
+....#
+...##
+#.##.
+###..
+.#...
+.....
+
+; ---------- Warden sprites (24x24) ----------
+[sprite iron_gate]
+pal a=#2a2f3a b=#4a5262 c=#8a94a6 g=#e8b85a
+glow x=#fff099,#ffe0a0,#fffbe0 y=#ff6b2b,#ffb833,#c95d32
+aura #ff6b2b
+........................
+......kkkkkkkkkkkk......
+.....kbbbbbbbbbbbbk.....
+.....kbccccccccccbk.....
+.....kbkkkkkkkkkkbk.....
+.....kbkyxkkkkxykbk.....
+.....kbkkkkkkkkkkbk.....
+.....kbbgbbbbbbgbbk.....
+..kkkkkkkkkkkkkkkkkkkk..
+.kbbbgbbbbbbbbbbbbgbbbk.
+kbccbbbbbbbbbbbbbbbbccbk
+kbcbbkkkkkkkkkkkkkkbbcbk
+kbcbkyayxaxxxxaxyaykbcbk
+kbcbkyayxaxxxxaxyaykbcbk
+kbcbkaaaaaaaaaaaaaakbcbk
+kbcbkyayxaxxxxaxyaykbcbk
+kbcbkyayxaxxxxaxyaykbcbk
+kbcbkyayxaxxxxaxyaykbcbk
+kbcbkkkkkkkkkkkkkkkkbcbk
+kbbbbbbgbbbbbbbbgbbbbbbk
+.kkbbbbbbbbbbbbbbbbbbkk.
+...kbbbkkkkkkkkkkbbbk...
+...kbbbk........kbbbk...
+..kkkkkk........kkkkkk..
+
+[sprite censor]
+pal d=#3a1d2a e=#6b2d40 h=#e8b85a w=#f2e6cf n=#8c6239 f=#c0202a
+glow x=#ff5a5a,#ff9090,#ff3030 y=#e63946,#b02030,#e63946
+aura #e63946
+...........kk...........
+..........kddk..........
+.........kdeedk.........
+........kddeeddk........
+.......kddeeeeddk.......
+......kddekkkkeddk......
+......kdekkkkkkedk......
+.....kddkyxxxxykddk.....
+.....kdekhhhhhhkedk.....
+.....kddkkyyyykkddk.....
+....kdddekkkkkkedddk....
+....kddeeeeeeeeeeddk....
+...kdddeeeeeeeeeedddk...
+...kddeekkkkkkkkeeddk...
+..kdddekwwwwwwwwkedddk..
+..kddeekwnffffnwkeeddk..
+..kdddekwwffffwwkedddk..
+.kdddeekwnwwwwnwkeedddk.
+.kddddekkkkkkkkkkeddddk.
+kdddddeeeeeeeeeeeedddddk
+kddddeeeeeeeeeeeeeeddddk
+kdkddkdddkdeedkdddkddkdk
+k.k..k...k.kk.k...k..k.k
+........................
+
+[sprite lexicon_wraith]
+pal g=#e8b85a h=#ff6b2b v=#c9b8e8 u=#3a2358 w=#e8dcc0 n=#7d6d7a
+glow x=#c466ff,#f0d0ff,#9a40e0
+aura #c466ff
+......g..g.gg.g..g......
+......gg.gggggg.gg......
+......ghgghgghgghg......
+......kkkkkkkkkkkk......
+.....kvvvvvvvvvvvvk.....
+.....kvkkvvvvvvkkvk.....
+.....kvkxvvvvvvxkvk.....
+.....kvvvvvkkvvvvvk.....
+......kvkwkwwkwkvk......
+.......kvvvvvvvvk.......
+....kkkuuuuuuuuuukkk....
+...kuuuuvuuuuuuvuuuuk...
+..kuuuvvuuuuuuuuvvuuuk..
+..kuuvvuuuuuuuuuuvvuuk..
+.kuuvuuuuuuuuuuuuuuvuuk.
+.kuvuuukkkkkkkkkkuuuvuk.
+kuuuuukwwwwkkwwwwkuuuuuk
+kuuuukwnwnwkkwnwnwkuuuuk
+.kuukwwwwwwkkwwwwwwkuuk.
+.ku.kkkkkkkkkkkkkkkk.uk.
+..u.u..u........u..u.u..
+.u.....u........u.....u.
+........................
+........................
+
+[sprite mirror_scribe]
+pal g=#8c6239 h=#e8b85a c=#d8e4f0 b=#8fa3bb q=#f7ecd8 w=#5cc8ff
+right c=#9aa9bd b=#56637a
+glow x=#5cc8ff,#c0ecff,#3a90d0
+aura #5cc8ff
+........kkkkkkkk........
+......kkggggggggkk......
+.....kgghhhhhhhhggk.....
+....kghkkkkkkkkkkhgk....
+....kghkcccccccckhgk....
+...kghkcbbbbbbbbckhgk...
+...kghkcbbbbbbbbckhgk...
+...kghkcbxxbbxxbckhgk...
+...kghkcbbbbbbbbckhgk...
+...kghkcbbbbbbbbckhgk...
+...kghkcbbkkkkbbckhgk...
+...kghkcbbbbbbbbckhgk...
+....kghkcbbbbbbckhgk....
+....kghkkcccccckkhgk....
+.....kghkkkkkkkkhgk.....
+......kgghhhhhhggk......
+..q.....kkkkkkkk.....q..
+.qq...kbbbbbbbbbbk...qq.
+.qw..kbccbbbbbbccbk..wq.
+..qw.kbcbbgbbgbbcbk.wq..
+...qkbbcbbbbbbbbcbbkq...
+....kbbbbbbbbbbbbbbk....
+....kkkkkkkkkkkkkkkk....
+........................
+
+[sprite last_word]
+pal p=#f7ecd8 q=#c4b299 g=#ffb833 r=#e63946
+glow x=#fff099,#ffffff,#ffd27a f=#ff6b2b,#ff8a3a,#e05a20 e=#ffb833,#ffd27a,#ff9a2a w=#fff099,#ffe0a0,#ffffff
+aura #ffb833
+........................
+...........ee...........
+..........effe..........
+.........efwwfe.........
+..........fwwf..........
+...........ee...........
+.kkkk..............kkkk.
+kppppkkkk......kkkkppppk
+kpqqppppkkkkkkkkppppqqpk
+kpppqqppppgkkgppppqqpppk
+kpqqpppkkkkkkkkkkpppqqpk
+kpppqqkxxxxxxxxxxkqqpppk
+kpqqpkxxxrrrrrrxxxkpqqpk
+kppppkxxxrrrrrrxxxkppppk
+kpqqppkxxxxxxxxxxkppqqpk
+kppppppkkkkkkkkkkppppppk
+kpqqppqqppgkkgppqqppqqpk
+kppppppppppkkppppppppppk
+kgkkkpppppgkkgpppppkkkgk
+kggggkkkkppkkppkkkkggggk
+.kkkgggggkkkkkkgggggkkk.
+....kkkkkkgkkgkkkkkk....
+.........kkkkkk.........
+........................
+
+[sprite elite]
+pal a=#2a2f3a b=#5a5f6e c=#a8b0c0 g=#e8b85a
+glow x=#fff099,#ffffff,#ffe0a0 y=#ff6b2b,#ffb833,#ff8a3a
+aura #ffb833
+........................
+........kkkkkkkk........
+.......kbbbbbbbbk.......
+......kbccccccccbk......
+......kbckkkkkkcbk......
+......kbckyxxykcbk......
+......kbbbkxxkbbbk......
+.......kbbkkkkbbk.......
+..kkkk.kkkkkkkkkk.kkkk..
+.kbccbkbbbbbbbbbbkbccbk.
+kbcccbkbcbbbbbbcbkbcccbk
+kbbbbbkkkkkkkkkkkkbbbbbk
+.kkbbkkaaaaaaaaaakkbbkk.
+..kbkaayyyyyyyyyyaakbk..
+..kbkayxxyyxxyyxxyakbk..
+..kbkaaaaaaaaaaaaaakbk..
+..kbk.kaaaaaaaaaak.kbk..
+..kgk..kaaaaaaaak..kgk..
+...k...kbbbbbbbbk...k...
+.......kbbkkkkbbk.......
+......kbbbk..kbbbk......
+......kkkkk..kkkkk......
+........................
+........................
+
+[sprite rust_hound]
+pal a=#2a2f3a b=#5a5f6e c=#a8b0c0 g=#e8b85a w=#f2e6cf
+glow x=#fff099,#ffffff,#ffe0a0 y=#ff6b2b,#ffb833,#ff8a3a
+aura #ffb833
+..kk................kk..
+.kbk................kbk.
+.kbbk..............kbbk.
+.kbcbk............kbcbk.
+.kbcbbkkkkkkkkkkkkbbcbk.
+.kbbbbbbbbbbbbbbbbbbbbk.
+..kbbbbbbbbbbbbbbbbbbk..
+..kbkkkbbbbbbbbbbkkkbk..
+..kbkyxkbbbbbbbbkxykbk..
+..kbbkkbbbbbbbbbbkkbbk..
+...kbbbbccccccccbbbbk...
+...kbbbcccckkccccbbbk...
+....kbbcccckkccccbbk....
+....kkwkkkkkkkkkkwkk....
+.....kawkaaaaaakwak.....
+......kkbbbbbbbbkk......
+.kkbbbkkbbbbbbbbkkbbbkk.
+kbbbbbbbbcbbbbcbbbbbbbbk
+kbbbbbbbccbbbbccbbbbbbbk
+kbbkbbbbbcbbbbcbbbbbkbbk
+kbbk.kbbkbbbbbbkbbk.kbbk
+kbbk.kbbk.kkkk.kbbk.kbbk
+kcck.kcck......kcck.kcck
+kkkk.kkkk......kkkk.kkkk
+
+[sprite seal_warden]
+pal a=#2a2f3a b=#5a5f6e c=#a8b0c0 g=#e8b85a w=#f2e6cf r=#c0202a
+glow x=#fff099,#ffffff,#ffe0a0 y=#ff6b2b,#ffb833,#ff8a3a
+aura #ffb833
+...........kk...........
+..........kbbk..........
+.........kbbbbk.........
+..x.....kbbbbbbk.....x..
+..y....kbbkkkkbbk....y..
+..w...kbbkaaaakbbk...w..
+..w...kbkayaayakbk...w..
+..w...kbkaaaaaakbk...w..
+..w..kbbbkaaaakbbbk..w..
+.kgk.kbbbbkkkkbbbbk.kgk.
+..kk.kbbbbbbbbbbbbk.kk..
+...kkbbcbbbbbbbbcbbkk...
+....kbbcbbbbbbbbcbbk....
+....kbcbbbkkkkbbbcbk....
+...kbbcbbkrrrrkbbcbbk...
+...kbcbbbkrggrkbbbcbk...
+...kbcbbbkrrrrkbbbcbk...
+..kbbcbbbbkkkkbbbbcbbk..
+..kbcbbbbbbbbbbbbbbcbk..
+.kbbcbbbbbbbbbbbbbbcbbk.
+.kbcbbbbbbbbbbbbbbbbcbk.
+kbbcbbbbbbbbbbbbbbbbcbbk
+kkkkkkkkkkkkkkkkkkkkkkkk
+
+[sprite hex_weaver]
+pal a=#2a2f3a b=#5a5f6e c=#a8b0c0 g=#e8b85a
+glow x=#fff099,#ffffff,#ffe0a0 y=#ff6b2b,#ffb833,#ff8a3a
+aura #ffb833
+.k....................k.
+.kk..................kk.
+..kck..............kck..
+..kcck..kkkkkkkk..kcck..
+...kcckkbbbbbbbbkkcck...
+....kckbbbbbbbbbbkck....
+.....kbbbbbbbbbbbbk.....
+.....kbkkkkkkkkkkbk.....
+.....kbkyyyyyyyykbk.....
+.....kbkkkkkkkkkkbk.....
+.....kbbbbkggkbbbbk.....
+..kkkkkbbbkggkbbbkkkkk..
+.kccccckkggggggkkccccck.
+kcbbbbckbbkcckbbkcbbbbck
+kbbbbbbkbbkxxkbbkbbbbbbk
+.kbbkbbkbbkcckbbkbbkbbk.
+.kbbkbbbbbkxxkbbbbbkbbk.
+.kaakbbbbbkcckbbbbbkaak.
+..kk.kbbbbkxxkbbbbk.kk..
+.....kbbbbkcckbbbbk.....
+.....kbbk.kkkk.kbbk.....
+.....kbbk......kbbk.....
+....kkbbk......kbbkk....
+....kkkkk......kkkkk....
+
+; ---------- Warden colour variants (palette overrides) ----------
+[variant rust]
+pal a=#3a2418 b=#8a4a2a c=#c97a4a
+glow y=#ff6b2b,#ff9a4a,#c95d32
+aura #c95d32
+
+[variant frost]
+pal a=#1d3a4e b=#4a7a9a c=#a8e0ff
+glow y=#5cc8ff,#c0ecff,#3a90d0 x=#ffffff,#e0f6ff,#ffffff
+aura #5cc8ff
+
+[variant void]
+pal a=#241536 b=#4b2a6e c=#9a66d8
+glow y=#c466ff,#e0a0ff,#8a30d0 x=#ffffff,#f0d0ff,#ffffff
+aura #c466ff
+
+; ---------- Title anvil (24x12) ----------
+[anvil title]
+pal k=#120e14 a=#2a2f3a b=#4a5262 c=#a8b0c0
+......kkkkkkkkkkkkkkkkk.
+kkkkkkcccccccccccccccck.
+.kbbbbbbbbbbbbbbbbbbbbk.
+..kkkbbbbbbbbbbbbbbbbk..
+.....kkkabbbbbbbbbakk...
+........kabbbbbbbak.....
+........kaabbbbbaak.....
+.......kaaabbbbbaaak....
+......kkaaaaaaaaaaakk...
+.....kbbbbbbbbbbbbbbbk..
+....kbbbbbbbbbbbbbbbbbk.
+....kkkkkkkkkkkkkkkkkkk.
+
+; ---------- 10x10 icons (palette: k outline, w white, g gold, h highlight, b bronze, s steel, c cyan, v violet, r red, e ember) ----------
+[icon gem]
+..........
+..kkkkkk..
+.kwcwccbk.
+kcccccccbk
+.kcccccbk.
+..kcccbk..
+...kcbk...
+....kk....
+
+[icon scroll]
+.kkkkkkkk.
+kbbbbbbbbk
+.kwwwwwwk.
+.kwkkkkwk.
+.kwwwwwwk.
+.kwkkkwwk.
+.kwwwwwwk.
+kbbbbbbbbk
+.kkkkkkkk.
+
+[icon hammer]
+.kkkkkk...
+kwssssskk.
+kssssssssk
+.kkkkkkkk.
+....kbk...
+....kbk...
+....kbk...
+....kbk...
+....kbk...
+....kkk...
+
+[icon eye]
+..........
+...kkkk...
+.kkwwwwkk.
+kwwvvvvwwk
+kwvvkkvvwk
+kwwvvvvwwk
+.kkwwwwkk.
+...kkkk...
+
+[icon book]
+..........
+.kkkkkkkk.
+krrrrrrrwk
+krhhrrrrwk
+krrrrrrrwk
+krrhhhrrwk
+krrrrrrrwk
+krrrrrrrwk
+.kkkkkkkk.
+
+[icon flame]
+....k.....
+...kek....
+...keek...
+..keehek..
+.keehhhek.
+.kehhwhek.
+.kehwwhek.
+..kehhek..
+...kkkk...
+
+[icon coin]
+..........
+...kkkk...
+..khhhhk..
+.khgkkghk.
+.khgkhghk.
+.khgkkghk.
+.khghhghk.
+..kggggk..
+...kkkk...
+
+[icon skull]
+..........
+..kkkkkk..
+.kwwwwwwk.
+kwwwwwwwwk
+kwkkwwkkwk
+kwkkwwkkwk
+.kwwkkwwk.
+..kwwwwk..
+..kwkwkk..
+...kkkk...
+
+[icon mirror]
+...kkkk...
+..khhhhk..
+.khwccchk.
+.khcwcchk.
+.khccwchk.
+.khcccchk.
+..khhhhk..
+...kkkk...
+....kk....
+...khhk...
+
+[icon feather]
+.......kk.
+......kwwk
+.....kwwk.
+....kwwwk.
+...kwwwk..
+..kwswk...
+..kswk....
+.kskk.....
+ksk.......
+kk........
+
+[icon key]
+..........
+..........
+.kkk......
+khhhk.....
+khkhkkkkkk
+khhhhhhhhk
+.kkk.khkhk
+.....kk.kk
+
+[icon bell]
+....kk....
+...khhk...
+..khhhhk..
+..khhhgk..
+.khhhhhgk.
+.khhhhhgk.
+kkhhhhhggk
+kkkkkkkkkk
+....kk....
+...kggk...
+
+[icon star]
+....kk....
+...khhk...
+kkkkhhkkkk
+khhhhhhhhk
+.khhhhhhk.
+..khhhhk..
+.khhkkhhk.
+.khk..khk.
+.kk....kk.
+
+[icon hourglass]
+kkkkkkkkkk
+kbbbbbbbbk
+.kwhhhhwk.
+..kwhhwk..
+...kwhk...
+...kwwk...
+..kwwhwk..
+.kwhhhhwk.
+kbbbbbbbbk
+kkkkkkkkkk
+
+[icon fort]
+k.k.kk.k.k
+kkkkkkkkkk
+kssssssssk
+kssskksssk
+ksskeekssk
+ksskeekssk
+ksskeekssk
+kkkkkkkkkk
+
+[icon prefix_anvil]
+e.........
+ee........
+kkkkkkkkk.
+kwsssssssk
+.kkssssskk
+...kssk...
+...kssk...
+..kssssk..
+.kkkkkkkk.
+
+[icon suffix_forge]
+...kkkk...
+...kbbk...
+.kkkkkkkk.
+kbbbbbbbbk
+kbkkkkkkbk
+kbkehhekbk
+kbkeheekbk
+kbkkkkkkbk
+kbbbbbbbbk
+kkkkkkkkkk
+
+[icon echo_rune]
+..kkkkkk..
+.kvvvvvvk.
+kvwvvvvwvk
+kvwwvvwwvk
+kvwvwwvwvk
+kvwvvvvwvk
+kvwvvvvwvk
+.kvvvvvvk.
+..kkkkkk..
+
+[icon twin_runes]
+..........
+kkkk..kkkk
+kssk..kssk
+khsk..khsk
+khsk..khsk
+khhk..khhk
+kssk..kssk
+kkkk..kkkk
+
+; relic-specific shapes (every relic gets its own silhouette) + the Forge Spark glyph
+[icon bow]
+..kkk.....
+..kwbk....
+..kw.bk...
+..kw..bk..
+rrswsssbhk
+..kw..bk..
+..kw.bk...
+..kwbk....
+..kkk.....
+
+[icon purse]
+...k..k...
+..kbkkbk..
+...kbbk...
+..kkkkkk..
+.kbbbbbbk.
+kbbbhhbbbk
+kbbhgghbbk
+kbbbhhbbbk
+.kbbbbbbk.
+..kkkkkk..
+
+[icon die]
+..........
+.kkkkkkk..
+kwhhhhhhk.
+khkhhhkhk.
+khhhhhhhk.
+khhhkhhhk.
+khhhhhhhk.
+khkhhhkhk.
+kgggggggk.
+.kkkkkkk..
+
+[icon crest]
+kkkkkkkkkk
+khhhhhhhhk
+khrrrrrrhk
+khrwrrwrhk
+khrwrrwrhk
+khrrrrrrhk
+.khrrrrhk.
+..khrrhk..
+...khhk...
+....kk....
+
+[icon tongs]
+kk......kk
+ksk....ksk
+.ksk..ksk.
+..kskksk..
+...kssk...
+...kssk...
+..kbkkbk..
+.kbk..kbk.
+kbk....kbk
+kk......kk
+
+[icon ember]
+....h.....
+.h.....h..
+...kkkk...
+..keeeek..
+.keehheek.
+kerhwwheek
+kerehheerk
+.krreeerk.
+..kkkkkk..
+
+[icon maul]
+.....kkk..
+....kwssk.
+...kwssssk
+...ksrrssk
+...kkssskk
+..kbkkkk..
+.kbk......
+kbk.......
+kk........
+
+[icon meteor]
+h.........
+.h..h.....
+..h..kkk..
+h..hkvvvk.
+.h.kvcvvvk
+..hkvvvcvk
+...kvvvvvk
+....kvvvk.
+.....kkk..
+
+[icon oil]
+....kk....
+...kcck...
+...kcck...
+..kcccck..
+.kcwcccck.
+.kcwcccck.
+.kcccccck.
+..kcccck..
+...kkkk...
+
+[icon flask]
+...kkkk...
+...kwsk...
+...kwsk...
+..kwwssk..
+.kwwwwwsk.
+kvvvvvvvvk
+kvwvvvvvvk
+kvvvvhvvvk
+.kvvvvvvk.
+..kkkkkk..
+
+[icon bellows]
+kkkk......
+kbbbkk....
+kbwbbbkk..
+kbbbbbbbkk
+ksksksksss
+kbbbbbbbkk
+kbbbbbkk..
+kbbbkk....
+kkkk......
+
+[icon crucible]
+.k......k.
+kskkkkkksk
+kseehheesk
+.ksseessk.
+.kssssssk.
+.kssssssk.
+..kssssk..
+...kkkk...
+
+[icon lens]
+..kkkk....
+.kcccck...
+kcwcccck..
+kcwcccck..
+kcccccck..
+.kcccck...
+..kkkkbk..
+......kbk.
+.......kbk
+........kk
+
+[icon seal]
+...kkkk...
+.kkrrrrkk.
+krrrrrrrrk
+krrhhhhrrk
+krrrrrhrrk
+krrrrhrrrk
+krrrhrrrrk
+.kkrrrrkk.
+...kkkk...
+
+[icon blade]
+........kk
+.......kwk
+......kwsk
+.....kwsk.
+.kk.kwsk..
+.khkwsk...
+..khsk....
+.kbkhhk...
+kbk..kk...
+kk........
+
+[icon spark]
+....k.....
+...khk....
+...khk....
+kkkhwhkkk.
+khhwwwhhk.
+kkkhwhkkk.
+...khk....
+...khk....
+....k.....
