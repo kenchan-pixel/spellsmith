@@ -103,7 +103,7 @@ export function renderShop(s) {
   </main>`;
 }
 
-const OPT_ICON = { bellows: 'flame', temper: 'hammer', embers: 'coin', transmute: 'mirror', gold_vein: 'gem', pass: 'feather' };
+const OPT_ICON = { temper: 'hammer', embers: 'coin', transmute: 'mirror', gold_vein: 'gem', pass: 'feather' };
 function optionCards(opts, action, off = () => '') {
   return opts.map((o, i) => `<button type="button" class="card opt-card" data-action="${action}" data-opt="${esc(o.id)}" ${o.letter ? `data-letter="${esc(o.letter)}"` : ''} data-fk="c${i + 1}" ${off(o) ? 'disabled' : ''}>
       <div class="node-ico">${o.letter ? `<span class="tile t1 demo">${pxText(o.letter, 6, 't-let')}<span class="t-pts gild">+1</span></span>` : pxIcon(OPT_ICON[o.id] ?? o.id, 60)}</div>

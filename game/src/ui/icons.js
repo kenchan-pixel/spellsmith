@@ -7,9 +7,9 @@ import { cachedURL } from './pixel-sprites.js';
 
 const PAL = { k: '#120e14', w: '#f7ecd8', g: '#c27d19', h: '#ffd25a', b: '#8c6239', s: '#8a94a6', c: '#5cc8ff', v: '#c466ff', r: '#b0303a', e: '#ff6b2b' };
 const ICONS = ART.icons;
-// Per-relic palette swaps (pairs of from→to palette keys) so relics sharing a base icon stay distinguishable.
-const TINT = { twin_tongs: 'sh', colossus_hammer: 'sr', starmetal_core: 'cv', quench_oil: 'cr', alchemist_gem: 'ch', ember_tongs: 'er', seer_eye: 'vh', alphabet_sigil: 'rc', mirror_die: 'hv', obsidian_skull: 'wv', patient_crucible: 'he', cadence_bell: 'hc', ward_key: 'hc', miser_purse: 'he' };
-const ALIAS = { prefix: 'scroll', suffix: 'feather', ingot: 'coin', bow: 'key', spark: 'flame', tongs: 'hammer', lens: 'eye', echo: 'bell', prism: 'gem', seal: 'book', clasp: 'key', bellows: 'flame', elite: 'skull', shop: 'coin', rest: 'flame', shrine: 'eye', embers: 'flame', temper: 'hammer', transmute: 'mirror', gold_vein: 'gem', pass: 'feather', gild: 'star' };
+// Per-relic palette swaps (pairs of from→to palette keys) giving a relic its own colourway of a shared glyph.
+const TINT = { seer_eye: 'vh', alphabet_sigil: 'rc', mirror_die: 'hv', obsidian_skull: 'wv', cadence_bell: 'hc', ward_key: 'hc' };
+const ALIAS = { prefix: 'scroll', suffix: 'feather', ingot: 'coin', echo: 'bell', prism: 'gem', clasp: 'key', elite: 'skull', shop: 'coin', rest: 'flame', shrine: 'eye', embers: 'flame', temper: 'hammer', transmute: 'mirror', gold_vein: 'gem', pass: 'feather', gild: 'star' };
 
 export function iconName(name) {
   if (ICONS[name]) return name;

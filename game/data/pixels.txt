@@ -953,3 +953,186 @@ khsk..khsk
 khhk..khhk
 kssk..kssk
 kkkk..kkkk
+
+; relic-specific shapes (every relic gets its own silhouette) + the Forge Spark glyph
+[icon bow]
+..kkk.....
+..kwbk....
+..kw.bk...
+..kw..bk..
+rrswsssbhk
+..kw..bk..
+..kw.bk...
+..kwbk....
+..kkk.....
+
+[icon purse]
+...k..k...
+..kbkkbk..
+...kbbk...
+..kkkkkk..
+.kbbbbbbk.
+kbbbhhbbbk
+kbbhgghbbk
+kbbbhhbbbk
+.kbbbbbbk.
+..kkkkkk..
+
+[icon die]
+..........
+.kkkkkkk..
+kwhhhhhhk.
+khkhhhkhk.
+khhhhhhhk.
+khhhkhhhk.
+khhhhhhhk.
+khkhhhkhk.
+kgggggggk.
+.kkkkkkk..
+
+[icon crest]
+kkkkkkkkkk
+khhhhhhhhk
+khrrrrrrhk
+khrwrrwrhk
+khrwrrwrhk
+khrrrrrrhk
+.khrrrrhk.
+..khrrhk..
+...khhk...
+....kk....
+
+[icon tongs]
+kk......kk
+ksk....ksk
+.ksk..ksk.
+..kskksk..
+...kssk...
+...kssk...
+..kbkkbk..
+.kbk..kbk.
+kbk....kbk
+kk......kk
+
+[icon ember]
+....h.....
+.h.....h..
+...kkkk...
+..keeeek..
+.keehheek.
+kerhwwheek
+kerehheerk
+.krreeerk.
+..kkkkkk..
+
+[icon maul]
+.....kkk..
+....kwssk.
+...kwssssk
+...ksrrssk
+...kkssskk
+..kbkkkk..
+.kbk......
+kbk.......
+kk........
+
+[icon meteor]
+h.........
+.h..h.....
+..h..kkk..
+h..hkvvvk.
+.h.kvcvvvk
+..hkvvvcvk
+...kvvvvvk
+....kvvvk.
+.....kkk..
+
+[icon oil]
+....kk....
+...kcck...
+...kcck...
+..kcccck..
+.kcwcccck.
+.kcwcccck.
+.kcccccck.
+..kcccck..
+...kkkk...
+
+[icon flask]
+...kkkk...
+...kwsk...
+...kwsk...
+..kwwssk..
+.kwwwwwsk.
+kvvvvvvvvk
+kvwvvvvvvk
+kvvvvhvvvk
+.kvvvvvvk.
+..kkkkkk..
+
+[icon bellows]
+kkkk......
+kbbbkk....
+kbwbbbkk..
+kbbbbbbbkk
+ksksksksss
+kbbbbbbbkk
+kbbbbbkk..
+kbbbkk....
+kkkk......
+
+[icon crucible]
+.k......k.
+kskkkkkksk
+kseehheesk
+.ksseessk.
+.kssssssk.
+.kssssssk.
+..kssssk..
+...kkkk...
+
+[icon lens]
+..kkkk....
+.kcccck...
+kcwcccck..
+kcwcccck..
+kcccccck..
+.kcccck...
+..kkkkbk..
+......kbk.
+.......kbk
+........kk
+
+[icon seal]
+...kkkk...
+.kkrrrrkk.
+krrrrrrrrk
+krrhhhhrrk
+krrrrrhrrk
+krrrrhrrrk
+krrrhrrrrk
+.kkrrrrkk.
+...kkkk...
+
+[icon blade]
+........kk
+.......kwk
+......kwsk
+.....kwsk.
+.kk.kwsk..
+.khkwsk...
+..khsk....
+.kbkhhk...
+kbk..kk...
+kk........
+
+[icon spark]
+....k.....
+...khk....
+...khk....
+kkkhwhkkk.
+khhwwwhhk.
+kkkhwhkkk.
+...khk....
+...khk....
+....k.....
