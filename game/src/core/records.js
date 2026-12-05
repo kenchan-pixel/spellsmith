@@ -1,7 +1,10 @@
 import { normalizeSeed } from './seeded-rng.js';
 import { isEngineRunCompletion } from './game-engine.js';
 
-const KEY = 'spellsmith_records_v2';
+// v3 = starter-kit (|K1) seed keys. v2 is read once as a fallback and never written, so an
+// older build open in another tab cannot wipe or overwrite the v3 records.
+const KEY = 'spellsmith_records_v3';
+const LEGACY_KEY = 'spellsmith_records_v2';
 const GRADE_RANK = 'FCBAS';
 const recordedRuns = new WeakMap();
 const MAX_SEEDS = 200;
@@ -31,7 +34,8 @@ function emptyRecords() {
 
 export function loadRecords() {
   try {
-    const data = JSON.parse(globalThis.localStorage?.getItem(KEY) ?? 'null');
+    const store = globalThis.localStorage;
+    const data = JSON.parse(store?.getItem(KEY) ?? store?.getItem(LEGACY_KEY) ?? 'null');
     if (!isObject(data?.bySeed) || !isObject(data.global)) return emptyRecords();
     const { global } = data;
     if (!nullable(level, global.highestAscensionCleared) || !count(global.totalVictories)

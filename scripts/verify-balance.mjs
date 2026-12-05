@@ -327,12 +327,14 @@ function verifyContract() {
   assert.equal(bag.filter(({ letter, bonusPoints }) => letter === 'E' && bonusPoints === 1).length, 9);
   assert.equal(bag.filter(({ letter }) => letter === 'X').length, 2);
 
-  let storage = null;
+  let storage = null; // spellsmith_records_v3
+  let legacy = null; // spellsmith_records_v2: read-only fallback
   let writes = 0;
   let privateMode = false;
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
-    getItem: () => storage, setItem: (_, value) => {
+    getItem: (key) => (key === 'spellsmith_records_v2' ? legacy : storage), setItem: (key, value) => {
       if (privateMode) throw new Error('Storage denied');
+      assert.equal(key, 'spellsmith_records_v3');
       storage = value;
       writes++;
     },
@@ -382,18 +384,27 @@ function verifyContract() {
     assert.equal(loadRecords().global.totalVictories, 0);
     const data = loadRecords();
     const entry = saved.seedRecord;
-    for (let i = 0; i < 200; i++) data.bySeed[`LRU-${i}|A0`] = entry;
+    for (let i = 0; i < 200; i++) data.bySeed[`LRU-${i}|A0|K1`] = entry;
     storage = JSON.stringify(data);
-    // Pre-kit seed bests ('SEED|A0') stay stored but are not today's starter-kit (|K1) best.
-    assert(loadRecords().bySeed['LRU-5|A0'] && !getSeedBest('LRU-5'));
     privateMode = false;
+    // Replaying LRU-0 updates its K1 record and moves it to the tail, so the next 21 seeds evict LRU-1..21.
     game.castForgedWord({ ...victory, seed: 'LRU-0' });
     for (let i = 0; i < 21; i++) game.castForgedWord({ ...victory, seed: `NEW-${i}` });
     const capped = loadRecords();
     assert.equal(Object.keys(capped.bySeed).length, 200);
     assert.equal(capped.global.recentRuns.length, 20);
     assert.equal(capped.global.topSpells.length, 10);
-    assert(getSeedBest('LRU-0') && !getSeedBest('LRU-1'));
+    assert(getSeedBest('LRU-0') && !getSeedBest('LRU-1') && !getSeedBest('LRU-21') && getSeedBest('LRU-22'));
+    // v2 fallback: with no v3 records, pre-kit data loads (bare and 'SEED|A0' keys kept, not K1 bests)
+    // and the first save goes to v3 only, leaving the v2 blob untouched for an older build.
+    storage = null;
+    const v2 = JSON.stringify({ ...data, bySeed: { BARE: entry, 'MIG|A0': entry } });
+    legacy = v2;
+    const migrated = loadRecords();
+    assert(migrated.bySeed['BARE|A0'] && migrated.bySeed['MIG|A0'] && !getSeedBest('MIG') && !getSeedBest('BARE'));
+    game.castForgedWord({ ...victory, seed: 'MIG' });
+    assert.equal(legacy, v2);
+    assert(getSeedBest('MIG') && loadRecords().bySeed['MIG|A0']);
   } finally {
     delete globalThis.localStorage;
   }
