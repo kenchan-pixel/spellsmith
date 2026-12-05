@@ -19,7 +19,7 @@ const relics = [
   ["quench_oil", "Quench Oil", "add", "rare", "+3 ea", "TEMPER", "gem", "+3 per tile left in rack, max +18", "RUNE", "5 held back → +15 DMG"],
   ["patient_crucible", "Patient Crucible", "mult", "legendary", "×2", "TEMPER", "bell", "Forge at least 3 Tempered tiles", "FORGE", "3 Tempered tiles → ×2"],
   ["twin_runes", "Twin Runes", "add", "common", "+6", "PATTERN", "scroll", "Contains adjacent doubled letters", "SPELL", "LL → +6 DMG"],
-  ["alphabet_sigil", "Alphabet Sigil", "add", "rare", "+3 ea", "PATTERN", "book", "+3 per ascending alphabet pair", "FIRST", "RS and ST → +6 DMG"],
+  ["alphabet_sigil", "Alphabet Sigil", "add", "rare", "+3 ea", "PATTERN", "book", "+3 per adjacent consecutive letter pair, in alphabetical order", "FIRST", "R→S and S→T → +6 DMG"],
   ["cadence_bell", "Cadence Bell", "mult", "rare", "×2", "PATTERN", "bell", "Matches the last cast's initial letter", "CAST", "After CALL → ×2"],
   ["mirror_die", "Mirror Die", "mult", "legendary", "×3", "PATTERN", "mirror", "Reads the same both ways", "KAYAK", "Palindrome → ×3"],
   ["runesmith_scroll", "Runesmith's Scroll", "add", "common", "+5", "LENGTH", "scroll", "Pierce Shield, or forge 5+ vs 0 Shield", "SMITH", "Pierce → +5 DMG"],

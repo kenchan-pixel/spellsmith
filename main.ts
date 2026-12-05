@@ -8,10 +8,12 @@ import {
   chmodSync,
   existsSync,
   lstatSync,
+  mkdtempSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -32,18 +34,6 @@ const GATE_CAPS: DossierCaps = {
 
 function compareNames(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
-}
-
-function ensureOutputDirectory(dir: string): void {
-  if (!existsSync(dir)) {
-    mkdirSync(dir, { recursive: true, mode: 0o755 });
-  }
-}
-
-function clearTargetEntry(targetPath: string): void {
-  if (existsSync(targetPath)) {
-    rmSync(targetPath, { recursive: true, force: true });
-  }
 }
 
 function physicalPath(path: string): string {
@@ -95,36 +85,52 @@ function runSubmissionPackager(): void {
     return;
   }
 
-  ensureOutputDirectory(outputRoot);
-
-  const srcGame = join(REPO_ROOT, 'game');
-  const [dstGame, dstShots, dstDossier] = targets;
-  const srcShots = join(REPO_ROOT, 'screenshots');
-
-  clearTargetEntry(dstGame);
-  clearTargetEntry(dstShots);
-  clearTargetEntry(dstDossier);
-
-  copyDirectoryClean(srcGame, dstGame);
-
-  if (existsSync(srcShots)) {
-    copyDirectoryClean(srcShots, dstShots);
-  } else {
-    mkdirSync(dstShots, { recursive: true, mode: 0o755 });
-    chmodSync(dstShots, 0o755);
-  }
-
+  mkdirSync(outputRoot, { recursive: true, mode: 0o755 });
+  const workspace = mkdtempSync(join(outputRoot, '.spellsmith-'));
+  const stage = join(workspace, 'staged');
+  const backup = join(workspace, 'previous');
+  const installed: string[] = [];
+  const backedUp: string[] = [];
+  let keepWorkspace = false;
   try {
-    const dossierBytes = buildDossier(outputRoot, GATE_CAPS);
+    copyDirectoryClean(join(REPO_ROOT, 'game'), join(stage, 'game'));
+    const srcShots = join(REPO_ROOT, 'screenshots');
+    const dstShots = join(stage, 'screenshots');
+    if (existsSync(srcShots)) copyDirectoryClean(srcShots, dstShots);
+    else mkdirSync(dstShots, { mode: 0o755 });
+
+    const dossierBytes = buildDossier(stage, GATE_CAPS);
+    const dstDossier = join(stage, 'dossier.json');
     writeFileSync(dstDossier, dossierBytes, { mode: 0o644 });
     chmodSync(dstDossier, 0o644);
+
+    // Only swap the managed entries, keeping /output usable as a mount point.
+    mkdirSync(backup);
+    for (const target of targets) {
+      const name = basename(target);
+      if (lstatSync(target, { throwIfNoEntry: false })) {
+        renameSync(target, join(backup, name));
+        backedUp.push(target);
+      }
+      renameSync(join(stage, name), target);
+      installed.push(target);
+    }
   } catch (err) {
+    try {
+      for (const target of installed.reverse()) renameSync(target, join(stage, basename(target)));
+      for (const target of backedUp.reverse()) renameSync(join(backup, basename(target)), target);
+    } catch (rollbackErr) {
+      keepWorkspace = true;
+      throw new AggregateError([err, rollbackErr], `Packaging rollback failed. Previous output is in ${backup}`);
+    }
     if (err instanceof DossierError) {
       console.error(`SPELLSMITH packaging failed [${err.limit ?? 'dossier'}]: ${err.message}`);
       process.exitCode = 1;
       return;
     }
     throw err;
+  } finally {
+    if (!keepWorkspace) rmSync(workspace, { recursive: true, force: true });
   }
 }
 

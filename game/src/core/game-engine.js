@@ -10,8 +10,8 @@
  * enterStarterDraft(state), chooseDraftRelic(state, relicId), chooseRouteNode(state, nodeId).
  * Shop: buyShopItem(state, slotId), rerollShop(state), sellOwnedRelic(state, relicId),
  * leaveShop(state), relicSellValue(relic, state), RARITY_PRICE.
- * resolveRelicReplace(state, dropRelicIdOrNull): null or '__cancel__' refunds a shop
- * purchase and restores the ware. For rewards, null declines for +25 Embers.
+ * resolveRelicReplace(state, dropRelicIdOrNull): null or '__cancel__' cancels a shop
+ * offer before payment. For rewards, null declines for +25 Embers.
  * chooseRestOption(state, optionId) accepts temper:LETTER. chooseShrineOption(state, optionId)
  * accepts transmute:RELIC_ID. Bare temper/transmute select the first offered target.
  * Combat actions (state first): forgeTileByRackIndex(rackIndex), forgeTileByLetter(letter),
@@ -22,13 +22,13 @@
  * shieldCountered, rawMult/effectiveMult, multipliers with applied/appliedFactor,
  * bossModifiers with unique kind/text), predictKeptHazardTargets(state)
  * (Map<rackIndex, hazardKind>, or [] if lethal/final turn), hasAnyPlayableWord(state),
- * getScrapInfo(state) ({ allowed, reason, discardIndices, label }),
+ * getScrapInfo(state) ({ allowed, reason, discardIndices, extraIndices, label, turnCost }),
  * getGradeTable(state) ({ total, thresholds: [{ grade, maxTurns }] }).
  * lastCastMeta: word/damage/pierced/isLethal/isPalindrome/effectiveMult/triggers/hazardsHit/
  * embersEarned. It changes on a cast and clears on scrap or a new encounter.
  * The summary transition writes summaryRecord once, including saved and the isNew* flags.
  */
-import { BOSS_GAUNTLET, getBossPassive, getBossTurnRules } from '../data/bosses.js';
+import { BOSS_GAUNTLET, getBossIntent, getBossPassive, getBossTurnRules } from '../data/bosses.js';
 import { scaleEncounter, wardenTurnBudget } from '../data/ascension.js';
 import { HAND_SIZE, VOWELS } from '../data/letters.js';
 import { RELIC_CATALOG, STARTER_RELIC_IDS } from '../data/relics.js';
@@ -43,6 +43,7 @@ export { RARITY_PRICE };
 const hasRelic = (state, id) => state.relics.some((relic) => relic.id === id);
 const warn = (state, text) => ({ ...state, feedback: { kind: 'warn', text } });
 const byId = (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+/** Trade-in pays half the base rarity price, before Ascension shop markup. */
 export function relicSellValue(relic, _state) {
   return Math.floor(RARITY_PRICE[relic.rarity] / 2);
 }
@@ -52,8 +53,7 @@ const completingRuns = new WeakSet();
 
 /** Internal persistence check used by records.js. */
 export function isEngineRunCompletion(state) {
-  return completingRuns.has(state) && !state.isMock
-    && !new URLSearchParams(globalThis.location?.search).get('mock');
+  return completingRuns.has(state);
 }
 const battleRng = (state, scope) => scopedRng(state, `bag:${state.actIndex}:${state.boss.id}${scope}`);
 const lockHand = (hand, locks) => hand.map((tile) => tile && ({ ...tile, locked: locks.includes(tile.letter) }));
@@ -71,7 +71,7 @@ export function createRunState(seed, lexicon, ascension = 0) {
     reforgeMode: false, reforgeSelected: [], reforgeAnvilRackIndices: [],
     reforgesLeft: 2, reforgesMax: 2, reforgeSwapLimit: 3, wardKeyPrimed: false,
     visualShuffleCount: 0, confirmZeroCast: false, feedback: null, lastCastBanner: null, lastCastMeta: null,
-    forgeLog: [], bossRecords: [], summaryRecord: null,
+    forgeLog: [], bossRecords: [], summaryRecord: null, lastTransmute: null,
     stats: {
       bestWord: '-', bestDamage: 0, bestMultiplier: 1, totalWordsCast: 0, totalTurnsUsed: 0,
       totalDamage: 0, damageDealt: 0, relicDamageBonus: {}, relicTriggers: {}, topSpells: [],
@@ -113,7 +113,8 @@ export function enterStarterDraft(state) {
 function startEncounter(state, actIndex, elitePreview = null) {
   const template = elitePreview ?? scaleEncounter(BOSS_GAUNTLET[actIndex], state.ascension);
   const boss = {
-    ...template, hp: template.maxHp, turnsUsed: 0, lastWordLength: null, usedWords: [], isFinalTurn: template.turns === 1,
+    ...template, hp: template.maxHp, turnsUsed: 0, lastWordLength: null, lastDamage: 0,
+    usedWords: [], isFinalTurn: template.turns === 1,
   };
   boss.passive = getBossPassive(boss);
   const hasBellows = hasRelic(state, 'master_bellows');
@@ -166,9 +167,7 @@ export function resolveRelicReplace(state, dropRelicIdOrNull) {
   const next = { ...state, pendingRelicReplace: null, pendingRelicSource: null };
   const source = state.pendingRelicSource;
   if (source?.source === 'shop' && (dropRelicIdOrNull === null || dropRelicIdOrNull === '__cancel__')) {
-    return { ...next, embers: state.embers + source.cost, shop: {
-      ...state.shop, items: state.shop.items.map((item) => item.slotId === source.slotId ? { ...item, sold: false } : item),
-    } };
+    return next;
   }
   if (dropRelicIdOrNull === null) {
     next.embers += 25;
@@ -176,7 +175,12 @@ export function resolveRelicReplace(state, dropRelicIdOrNull) {
     const dropping = state.relics.find(({ id }) => id === dropRelicIdOrNull);
     if (!dropping) return state;
     next.relics = state.relics.map((relic) => relic === dropping ? ownedRelic(pending, state) : relic);
-    next.embers += relicSellValue(dropping, state);
+    if (source?.source === 'shop') {
+      next.embers += source.tradeIn[dropping.id] - source.cost;
+      next.shop = markWareSold(state, source.slotId);
+    } else {
+      next.embers += relicSellValue(dropping, state);
+    }
   }
   return state.phase === 'draft' ? finishDraft(next) : next;
 }
@@ -198,13 +202,29 @@ export function buyShopItem(state, slotId) {
   if (state.phase !== 'shop' || state.pendingRelicReplace) return state;
   const item = state.shop.items.find((offer) => offer.slotId === slotId && !offer.sold);
   if (!item || (item.relic && hasRelic(state, item.relic.id))) return state;
-  if (state.embers < item.cost) return warn(state, 'NOT ENOUGH EMBERS');
+  const { cost, affordable, shortBy, needsReplace } = getShopQuote(state, slotId);
+  if (!affordable) return warn(state, `NOT ENOUGH EMBERS (${shortBy} SHORT)`);
+  if (needsReplace) {
+    const tradeIn = Object.fromEntries(state.relics.map((relic) => [relic.id, relicSellValue(relic, state)]));
+    return offerRelic({ ...state, feedback: null }, item.relic, { source: 'shop', cost, slotId, tradeIn });
+  }
   const next = {
-    ...state, embers: state.embers - item.cost, feedback: null,
-    shop: { ...state.shop, items: state.shop.items.map((offer) => offer === item ? { ...offer, sold: true } : offer) },
+    ...state, embers: state.embers - cost, feedback: null, shop: markWareSold(state, slotId),
   };
-  if (item.kind === 'relic') return offerRelic(next, item.relic, { source: 'shop', cost: item.cost, slotId });
+  if (item.kind === 'relic') return offerRelic(next, item.relic);
   return { ...next, bagGilds: { ...state.bagGilds, [item.letter]: (state.bagGilds[item.letter] ?? 0) + item.bonus } };
+}
+
+function markWareSold(state, slotId) {
+  return { ...state.shop, items: state.shop.items.map((item) => item.slotId === slotId ? { ...item, sold: true } : item) };
+}
+
+export function getShopQuote(state, slotId) {
+  const item = state.shop?.items.find((offer) => offer.slotId === slotId);
+  if (!item) return { cost: 0, affordable: false, shortBy: 0, needsReplace: false };
+  const shortBy = Math.max(0, item.cost - state.embers);
+  const needsReplace = item.kind === 'relic' && state.relics.length >= state.maxRelicSlots;
+  return { cost: item.cost, affordable: shortBy === 0, shortBy, needsReplace };
 }
 
 export function rerollShop(state) {
@@ -250,11 +270,13 @@ export function chooseShrineOption(state, optionId) {
   if (id === 'transmute') {
     const chosen = relicId ?? option.eligibleRelicIds[0];
     if (!option.eligibleRelicIds.includes(chosen)) return state;
-    const old = RELIC_CATALOG[chosen];
+    const old = state.relics.find((r) => r.id === chosen);
+    if (!old) return state;
     const pool = unownedRelics(state, scopedRng(state, `shrine:${state.actIndex}`));
     const relic = pool.find((r) => RARITY_PRICE[r.rarity] > RARITY_PRICE[old.rarity]);
     if (!relic) return state;
-    next.relics = state.relics.map((r) => r.id === chosen ? ownedRelic(relic, state) : r);
+    next.lastTransmute = { from: old, to: ownedRelic(relic, state) };
+    next.relics = state.relics.map((r) => r === old ? next.lastTransmute.to : r);
   }
   return startEncounter(next, state.actIndex + 1);
 }
@@ -389,14 +411,40 @@ export function getGradeTable(state) {
     .map(([grade, maxTurns]) => ({ grade, maxTurns: Math.min(maxTurns, total) })) };
 }
 
+function intentTrack(boss, pierceReduction = 0) {
+  return Array.from({ length: boss.turns }, (_, index) => {
+    const turn = index + 1;
+    const { label, detail } = getBossIntent(boss, turn, pierceReduction);
+    return { turn, label, detail };
+  });
+}
+
+export function getWardenPreview(ascension) {
+  return BOSS_GAUNTLET.map((template) => {
+    const boss = scaleEncounter(template, ascension);
+    const { id, name, roman, act, maxHp, turns, baseShield, shieldBonus } = boss;
+    return { id, name, roman, act, maxHp, turns, baseShield: baseShield ? baseShield + shieldBonus : 0,
+      passive: getBossPassive(boss), track: intentTrack(boss) };
+  });
+}
+
+export function getTurnTrack(state) {
+  if (!state.boss) return [];
+  return intentTrack(state.boss, Number(hasRelic(state, 'seer_eye'))).map((slot) => ({
+    ...slot, current: slot.turn === state.turn, past: slot.turn < state.turn,
+  }));
+}
+
 function finishBattle(state, receipt, lethal) {
   const { boss, actIndex } = state;
   const record = {
     id: boss.id, isElite: boss.isElite, act: boss.act, roman: boss.roman, name: boss.name,
+    maxHp: boss.maxHp, remainingHp: boss.hp, spriteId: boss.spriteId, paletteVariant: boss.paletteVariant,
+    lastWord: boss.usedWords.at(-1) ?? '-', lastDamage: boss.lastDamage ?? 0,
     turnsUsed: boss.turnsUsed, maxTurns: boss.turns, killingWord: receipt.word,
     killingDamage: receipt.damage, status: lethal ? 'DEFEATED' : 'SURVIVED',
   };
-  const next = { ...state, bossRecords: [...state.bossRecords, record] };
+  const next = { ...state, lastTransmute: null, bossRecords: [...state.bossRecords, record] };
   if (!lethal || (!boss.isElite && actIndex === BOSS_GAUNTLET.length - 1)) {
     next.phase = 'summary';
     next.outcome = lethal ? 'victory' : 'defeat';
@@ -438,7 +486,7 @@ function creditRelics(state, result, stats) {
     enabled.push(owned.get(id));
     const current = dealt(computeSpellDamage({ ...context, relics: enabled }).finalDamage);
     const bonus = current - previous;
-    if (bonus > 0) stats.relicDamageBonus[id] = (stats.relicDamageBonus[id] ?? 0) + bonus;
+    if (bonus > 0 || id === 'seer_eye') stats.relicDamageBonus[id] = (stats.relicDamageBonus[id] ?? 0) + Math.max(0, bonus);
     previous = current;
 
     const additive = result.additives.find((a) => a.id === id);
@@ -457,7 +505,7 @@ function creditRelics(state, result, stats) {
   return triggers;
 }
 
-function spendTurn(state, result, spentIndices) {
+function spendTurn(state, result, spentIndices, refillPlan) {
   const word = result?.analysis.word ?? 'SCRAP';
   const damage = result?.finalDamage ?? 0;
   const hp = Math.max(0, state.boss.hp - damage);
@@ -474,7 +522,8 @@ function spendTurn(state, result, spentIndices) {
   let lastCastMeta = null;
   if (result) {
     boss.lastWordLength = word.length;
-    boss.usedWords = [...boss.usedWords, word];
+    boss.lastDamage = damage;
+    boss.usedWords = [...boss.usedWords, word.toUpperCase()];
     stats.totalWordsCast++;
     stats.totalDamage += damage;
     stats.damageDealt = (stats.damageDealt ?? 0) + state.boss.hp - hp;
@@ -490,6 +539,7 @@ function spendTurn(state, result, spentIndices) {
     lastCastMeta = {
       word, damage, pierced: result.pierced, isLethal: lethal, isPalindrome: result.analysis.isPalindrome,
       effectiveMult: result.effectiveMult, rawMult: result.rawMult, shieldCountered: result.shieldCountered,
+      shieldBroken: result.shieldCountered && damage > 0,
       triggers, hazardsHit, embersEarned: earned,
     };
   }
@@ -499,11 +549,24 @@ function spendTurn(state, result, spentIndices) {
     : 'SCRAP TURN · REDREW TILES FOR 0 DMG';
   const next = {
     ...state, boss, stats, embers: state.embers + earned, lastCastMeta, lastCastBanner: banner,
+    lastTransmute: result ? null : state.lastTransmute,
     forgeLog: [receipt, ...state.forgeLog].slice(0, 3), anvilRackIndices: [], confirmZeroCast: false,
     wardKeyPrimed: !result && state.wardKeyPrimed, feedback: null,
   };
   if (lethal || state.turn >= boss.turns) return finishBattle(next, receipt, lethal);
 
+  const { targets, turn, locks, bag, hand, discard, kept } = refillPlan ?? planTurnRefill(state, spentIndices);
+  boss.isFinalTurn = turn === boss.turns;
+  if (targets.size) hazardsHit.push({ kind: targets.values().next().value, letters: [...targets.keys()].map((i) => kept[i].letter) });
+  if (locks.length) {
+    const letters = [...new Set(hand.filter((tile) => tile?.locked).map((tile) => tile.letter))].sort();
+    if (letters.length) hazardsHit.push({ kind: locks.some((l) => !VOWELS.has(l)) ? 'LOCK_CONS' : 'LOCK', letters });
+  }
+  const note = hazardsHit.map(({ kind, letters }) => ` · ${kind} ${letters.join(',')}`).join('');
+  return { ...next, turn, hand, bag, discard, feedback: { kind: result ? 'good' : 'info', text: banner + note } };
+}
+
+function planTurnRefill(state, spentIndices) {
   const targets = keptHazardTargets(state, spentIndices);
   const spent = new Set(spentIndices);
   const discard = [...state.discard, ...spentIndices.map((i) => state.hand[i]).filter(Boolean).sort(byId)];
@@ -511,18 +574,11 @@ function spendTurn(state, result, spentIndices) {
     ...tile, turnsHeld: (tile.turnsHeld ?? 0) + 1, rusted: tile.rusted || targets.get(i) === 'RUST',
     hexed: tile.hexed || targets.get(i) === 'HEX',
   });
-  if (targets.size) hazardsHit.push({ kind: targets.values().next().value, letters: [...targets.keys()].map((i) => kept[i].letter) });
   const turn = state.turn + 1;
-  boss.isFinalTurn = turn === boss.turns;
-  const locks = getBossTurnRules(boss, turn).lockedLetters;
+  const locks = getBossTurnRules(state.boss, turn).lockedLetters;
   const bag = [...state.bag];
   const hand = lockHand(refillHandBalanced(kept, bag, discard, battleRng(state, `:turn:${turn}`), locks), locks);
-  if (locks.length) {
-    const letters = [...new Set(hand.filter((tile) => tile?.locked).map((tile) => tile.letter))].sort();
-    if (letters.length) hazardsHit.push({ kind: locks.some((l) => !VOWELS.has(l)) ? 'LOCK_CONS' : 'LOCK', letters });
-  }
-  const note = hazardsHit.map(({ kind, letters }) => ` · ${kind} ${letters.join(',')}`).join('');
-  return { ...next, turn, hand, bag, discard, feedback: { kind: result ? 'good' : 'info', text: banner + note } };
+  return { targets, turn, locks, bag, hand, discard, kept };
 }
 
 export function castForgedWord(state) {
@@ -538,20 +594,28 @@ export function castForgedWord(state) {
   return spendTurn(state, result, state.anvilRackIndices);
 }
 
-export function getScrapInfo(state) {
+function planScrap(state) {
   const reason = state.phase !== 'battle' || state.turn > state.boss.turns ? 'No battle turn to spend.'
     : state.reforgeMode ? 'Exit Reforge to scrap this turn.' : '';
-  const discardIndices = reason ? [] : state.anvilRackIndices.length ? state.anvilRackIndices.filter((i) => state.hand[i])
+  const lastTurn = state.phase === 'battle' && state.turn === state.boss.turns;
+  const spentIndices = reason || lastTurn ? [] : state.anvilRackIndices.length ? state.anvilRackIndices.filter((i) => state.hand[i])
     : state.hand.map((tile, i) => ({ tile, i })).filter(({ tile }) => tile && !tile.locked)
       .sort((a, b) => byId(a.tile, b.tile)).slice(0, 4).map(({ i }) => i);
+  const refill = reason || lastTurn ? null : planTurnRefill(state, spentIndices);
+  const extraIndices = refill ? refill.kept.flatMap((tile, i) => tile && (!refill.hand[i] || refill.hand[i].justDrawn) ? [i] : []) : [];
+  const discardIndices = [...spentIndices, ...extraIndices];
   const letters = discardIndices.map((i) => state.hand[i].letter).join(' ');
   const label = letters ? `SCRAP ${letters} · COSTS 1 TURN` : 'SCRAP · COSTS 1 TURN';
-  return { allowed: !reason, reason, discardIndices, label };
+  return { info: { allowed: !reason, reason, discardIndices, extraIndices, label, turnCost: 1 }, spentIndices, refill };
+}
+
+export function getScrapInfo(state) {
+  return planScrap(state).info;
 }
 
 export function scrapTurnFallback(state) {
-  const { allowed, discardIndices } = getScrapInfo(state);
-  return allowed ? spendTurn(state, null, discardIndices) : state;
+  const { info, spentIndices, refill } = planScrap(state);
+  return info.allowed ? spendTurn(state, null, spentIndices, refill) : state;
 }
 
 const playableCache = new WeakMap();

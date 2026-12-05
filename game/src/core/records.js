@@ -59,6 +59,16 @@ export function getSeedBest(seed, ascension = 0) {
   return loadRecords().bySeed[seedKey(seed, ascension)] ?? null;
 }
 
+export function getSeedBestAll(seed) {
+  const { bySeed } = loadRecords();
+  const best = {};
+  for (let ascension = 0; ascension <= 5; ascension++) {
+    const record = bySeed[seedKey(seed, ascension)];
+    if (record) best[ascension] = record;
+  }
+  return best;
+}
+
 function extendSeedRecord(state, previous) {
   const { stats, ascension } = state;
   const won = state.outcome === 'victory';
@@ -84,7 +94,7 @@ function extendSeedRecord(state, previous) {
 
 export function summarizeRunRecord(state, previous = null) {
   return {
-    ...extendSeedRecord(state, previous), saved: false,
+    ...extendSeedRecord(state, previous), saved: null,
     isNewBestGrade: false, isNewBestTurns: false, isNewBestWord: false,
   };
 }
@@ -117,7 +127,7 @@ export function recordCompletedRun(state) {
   try {
     globalThis.localStorage.setItem(KEY, JSON.stringify(records));
   } catch {
-    result = summarizeRunRecord(state, previous);
+    result = { ...summarizeRunRecord(state, previous), saved: false };
   }
   recordedRuns.set(state, result);
   return result;
