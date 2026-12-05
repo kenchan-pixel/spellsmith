@@ -6,6 +6,8 @@
 
 An original offline tactical word-forging roguelike. Forge 3–9 letter English words, carry tiles forward to Temper them, and build a five-slot loadout from 30 relics. Defeat five Wardens across four crossroads.
 
+**Play in your browser:** https://kenchan-pixel.github.io/spellsmith/ (desktop Chrome; the same static `game/` folder, fully offline after load)
+
 ## Run it
 
 ```sh
