@@ -4,11 +4,15 @@
 
 import { normalizeSeed } from '../core/seeded-rng.js';
 import { ASCENSIONS as ASC_DATA, getSeedBest, getSeedBestAll, loadRecords } from './actions.js';
-import { esc } from './html.js';
+import { esc, kc } from './html.js';
 import { pxIcon } from './icons.js';
 import { pxText } from './pixel-sprites.js';
 
 export const ASCENSIONS = ASC_DATA.map((a) => [a.title.toUpperCase(), a.detail]);
+
+/** Battle keys shown on the title (bindings live in controls.js): [key, action, alternative input]. */
+const TITLE_KEYS = [['A–Z', 'Forge', 'CLICK'], ['BACKSPACE', 'Unforge'], ['SPACE', 'Shuffle'], ['TAB', 'Reforge'], ['ENTER', 'Cast'], ['?', 'Rules']];
+const controlsRow = () => `<section class="ctl-row" aria-label="Controls"><b>CONTROLS</b>${TITLE_KEYS.map(([k, act, alt]) => `<span>${kc(k)}${alt ? `<i>/ ${alt}</i>` : ''} ${act}</span>`).join('')}</section>`;
 
 /** Seed record ribbon for one seed at one ascension (+ which other ascensions have records). */
 export function seedRibbon(seed, asc, draft = false) {
@@ -37,6 +41,7 @@ export function renderTitle(state, flags) {
       <article class="panel"><b>${pxIcon('gem', 20)} LIVE FORMULA</b><p>(Letters + <em>+ADD</em>) × <em>×MULT</em> − Shield. Long words <em>PIERCE</em> Shield (length shown each turn).</p></article>
       <article class="panel"><b>${pxIcon('eye', 20)} READ THREATS</b><p>Wardens telegraph <em class="c-rust">RUST</em>, <em class="c-lock">LOCK</em> and <em class="c-hex">HEX</em>. Reforge bad tiles free.</p></article>
     </section>
+    ${controlsRow()}
     <section class="panel asc-bar" aria-label="Ascension">
       <span class="lbl">ASCENSION</span>
       <div class="asc-btns">${ASCENSIONS.map((_, i) => `<button type="button" class="asc-btn ${i === asc ? 'on' : ''}" data-action="set-asc" data-asc="${i}" aria-pressed="${i === asc}">${i <= crownTo ? '<i class="crown"></i>' : ''}A${i}</button>`).join('')}</div>

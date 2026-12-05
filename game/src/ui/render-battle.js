@@ -62,11 +62,12 @@ function multTag(m, ev) {
   return { cls: 'lit', pill: `×${m.factor}`, text: `×${m.factor} ${esc(m.name)}` };
 }
 
-function renderSide(state, ev) {
+/** Relic slots + forge log; a tutorial bubble takes the empty slots' place so it never covers owned relics. */
+function renderSide(state, ev, tut = '') {
   const add = new Map(ev.additives.map((a) => [a.id, a]));
   const mult = new Map(ev.multipliers.map((m) => [m.id, multTag(m, ev)]));
   const max = state.maxRelicSlots ?? 3;
-  const rows = Array.from({ length: max }, (_, i) => {
+  const rows = Array.from({ length: tut ? state.relics.length : max }, (_, i) => {
     const r = state.relics[i];
     if (!r) return `<div class="relic-row empty">+ EMPTY SLOT ${i + 1}</div>`;
     const a = add.get(r.id);
@@ -83,6 +84,7 @@ function renderSide(state, ev) {
   return `<aside class="panel side" aria-label="Relics and forge log">
     <div class="sec"><span>RELICS ${state.relics.length}/${max}</span><span>+ADD THEN ×MULT</span></div>
     <div class="relic-list n${max}">${rows}</div>
+    ${tut}
     <div class="sec"><span>FORGE LOG</span></div>
     ${log}
   </aside>`;
@@ -145,7 +147,15 @@ function renderAnvil(state, ev, pred, rc) {
     p.push(`<span class="f total">= ${ev.finalDamage} DMG${ev.isLethal ? ' ☠' : ''}</span>`);
     strip = `<div class="formula">${p.join('<i class="op"></i>')}</div>`;
   }
-  const left = tiles.length ? `${tiles.length} LETTERS${ev.pierced ? ' · ⚡ PIERCE' : ''}` : `MIN 3 · ${turnRules.pierceMinLen > 0 ? `${turnRules.pierceMinLen}+ PIERCE` : 'DIRECT STRIKE'}`;
+  const need = turnRules.shield > 0 ? turnRules.pierceMinLen || 0 : 0;
+  const have = Math.min(tiles.length, need);
+  const met = need > 0 && have === need;
+  const left = tiles.length ? `${tiles.length} LETTERS${!need && ev.pierced ? ' · ⚡ PIERCE' : ''}`
+    : need ? 'MIN 3 LETTERS' : `MIN 3 · ${turnRules.pierceMinLen > 0 ? `${turnRules.pierceMinLen}+ PIERCE` : 'DIRECT STRIKE'}`;
+  // Pip meter for shielded turns: one pip per letter the shield demands, emerald once the spell is long enough.
+  const pips = need
+    ? `<span class="pips ${met ? 'met' : ''}" aria-label="Pierce: ${have} of ${need} letters"><i>${'●'.repeat(have)}${'○'.repeat(need - have)}</i> ${have}/${need} ${met ? '⚡ ' : ''}PIERCE</span>`
+    : '';
   const hp = state.boss.hp;
   const haz = {};
   for (const k of pred.values()) haz[k] = (haz[k] ?? 0) + 1;
@@ -153,7 +163,7 @@ function renderAnvil(state, ev, pred, rc) {
   const decide = ev.valid && !state.reforgeMode ? `<b class="decide">HP ${hp} → ${Math.max(0, hp - ev.finalDamage)}${hzTxt ? ` · <em class="c-rust">${hzTxt}</em>` : ''}</b>` : '';
   return `<section class="panel anvil-panel" aria-label="Spell anvil">
     <div class="anvil-row">
-      <div class="anvil-meta"><img class="anvil-ico" src="${anvilURL(2)}" alt="" width="48" height="24"><span>SPELL ANVIL</span><b>${left}</b></div>
+      <div class="anvil-meta"><img class="anvil-ico" src="${anvilURL(2)}" alt="" width="48" height="24"><span>SPELL ANVIL</span><b>${left}</b>${pips}</div>
       <div class="anvil-tiles">${tilesHtml}</div>
       <div class="status ${stCls}">${esc(stTxt)}${decide}</div>
     </div>
@@ -235,9 +245,8 @@ export function renderBattle(state, flags) {
   const pred = raw instanceof Map ? raw : new Map();
   const step = tutorialStep(state, ev);
   return `<main class="screen battle ${state.reforgeMode ? 'reforging' : ''}">
-    <div class="top-row">${renderArena(state, ev)}${renderSide(state, ev)}</div>
+    <div class="top-row">${renderArena(state, ev)}${renderSide(state, ev, renderTutorial(step, state, step ? openingHint(state) : ''))}</div>
     ${renderAnvil(state, ev, pred, flags.receipt)}
     ${renderRack(state, ev, fresh, pred)}
-    ${renderTutorial(step, state, step ? openingHint(state) : '')}
   </main>`;
 }
