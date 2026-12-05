@@ -27,7 +27,7 @@ export function getDailySeedCode(date = new Date()) {
 
 /** Compute 32-bit FNV-1a hash of a seed string. */
 export function hashSeedString(seedStr) {
-  const text = normalizeSeed(seedStr);
+  const text = String(seedStr);
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     hash ^= text.charCodeAt(i);

@@ -7,7 +7,7 @@ import { createRunState, enterStarterDraft } from './core/game-engine.js';
 import { getDailySeedCode } from './core/seeded-rng.js';
 import { bindGameControls } from './ui/controls.js';
 import { renderGame } from './ui/render.js';
-import { buildLexicon, loadBundledWords } from './lexicon/lexicon.js';
+import { buildLexicon, loadBundledRoots, loadBundledWords } from './lexicon/lexicon.js';
 
 async function bootSpellsmith() {
   const rootEl = document.getElementById('app');
@@ -17,7 +17,7 @@ async function bootSpellsmith() {
   const initialSeed = params.get('seed') ?? getDailySeedCode();
 
   rootEl.textContent = 'HEATING THE FORGE…';
-  const lexicon = buildLexicon(await loadBundledWords());
+  const lexicon = buildLexicon(...await Promise.all([loadBundledWords(), loadBundledRoots()]));
   const audio = createForgeAudio();
 
   let state = createRunState(initialSeed, lexicon);

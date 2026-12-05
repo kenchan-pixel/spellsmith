@@ -3,10 +3,9 @@
  */
 
 import { expandRootEntry } from './morphology.js';
-import { IRREGULAR_FORMS, LEXICON_ROOTS } from './lexicon-roots.js';
 
 /** Build the complete lexicon lookup table from roots, morphology, irregulars, and an optional bundled word list. */
-export function buildLexicon(extraWords = []) {
+export function buildLexicon(extraWords = [], rootsText = '') {
   const words = new Set();
   const origins = new Map();
 
@@ -20,23 +19,24 @@ export function buildLexicon(extraWords = []) {
     }
   };
 
+  const lines = rootsText.split(/\r?\n/);
+  const irregularForms = lines.filter((line) => line.includes('>'));
+  const entries = lines.filter((line) => !line.includes('>')).join(' ').split(/\s+/);
+
   // Irregular verbs supply their own past forms; drop generated "-ED" forms like FINDED.
   const irregularRoots = new Set(
-    IRREGULAR_FORMS.map((line) => line.slice(0, line.indexOf('>')).trim().toUpperCase()),
+    irregularForms.map((line) => line.slice(0, line.indexOf('>')).trim().toUpperCase()),
   );
 
-  for (const chunk of Object.values(LEXICON_ROOTS)) {
-    const entries = chunk.trim().split(/\s+/);
-    for (const entry of entries) {
-      if (!entry) continue;
-      for (const item of expandRootEntry(entry)) {
-        if (item.inflected && irregularRoots.has(item.root) && item.word.endsWith('ED')) continue;
-        register(item.word, item.root, item.inflected);
-      }
+  for (const entry of entries) {
+    if (!entry) continue;
+    for (const item of expandRootEntry(entry)) {
+      if (item.inflected && irregularRoots.has(item.root) && item.word.endsWith('ED')) continue;
+      register(item.word, item.root, item.inflected);
     }
   }
 
-  for (const line of IRREGULAR_FORMS) {
+  for (const line of irregularForms) {
     const arrow = line.indexOf('>');
     if (arrow === -1) continue;
     const root = line.slice(0, arrow).trim().toUpperCase();
@@ -66,6 +66,13 @@ export async function loadBundledWords(url = './data/words.txt') {
   } catch {
     return [];
   }
+}
+
+/** Fetch space-separated tagged roots and ROOT>FORM,FORM irregular rows. */
+export async function loadBundledRoots(url = './data/roots.txt') {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('Bundled roots unavailable');
+  return response.text();
 }
 
 /** Check whether an uppercase string is a recognized lexicon word. */

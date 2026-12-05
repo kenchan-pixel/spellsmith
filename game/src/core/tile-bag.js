@@ -5,17 +5,21 @@
 import { BAG_COMPOSITION, HAND_SIZE, LETTER_POINTS, LETTER_TIERS, RARE_LETTERS, VOWELS } from '../data/letters.js';
 
 /** Create a freshly shuffled 100-tile bag for a boss encounter. */
-export function createBattleBag(rng) {
+export function createBattleBag(rng, bagMods = { letterBonus: {}, extraLetters: [] }, bagGilds = {}) {
   const tiles = [];
   let seq = 1;
+  const composition = { ...BAG_COMPOSITION };
+  for (const letter of bagMods.extraLetters) composition[letter]++;
   const letters = Object.keys(BAG_COMPOSITION).sort();
   for (const letter of letters) {
-    const copies = BAG_COMPOSITION[letter];
+    const copies = composition[letter];
     for (let i = 0; i < copies; i++) {
       tiles.push({
         id: `${letter}-${seq++}`,
         letter,
         basePoints: LETTER_POINTS[letter],
+        bonusPoints: (bagMods.letterBonus[letter] ?? 0) + (i < 2 ? bagGilds[letter] ?? 0 : 0),
+        turnsHeld: 0,
         tier: LETTER_TIERS[letter],
         rusted: false,
         hexed: false,
@@ -73,8 +77,24 @@ export function refillHandBalanced(hand, bag, discard, rng, nextTurnLocks = [], 
   for (let i = 0; i < HAND_SIZE; i++) {
     if (!nextHand[i]) emptyIndices.push(i);
   }
-  if (emptyIndices.length === 0) return nextHand;
-
+  // Long carryovers can leave too few empty slots after a new lock.
+  const current = countHandMetrics(nextHand, lockSet);
+  const needUnlocked = Math.max(0, 2 - current.unlockedVowels);
+  const needPair = current.hasQ && !current.hasU;
+  const neededSlots = Math.max(3 - current.vowels,
+    needUnlocked + Number(needPair && (lockSet.has('U') || needUnlocked === 0)));
+  const shortage = neededSlots - emptyIndices.length;
+  if (shortage > 0) {
+    const candidates = nextHand.filter((tile) => tile && (!VOWELS.has(tile.letter) || lockSet.has(tile.letter)))
+      .sort((a, b) => Number(VOWELS.has(a.letter)) - Number(VOWELS.has(b.letter))
+        || Number(lockSet.has(b.letter)) - Number(lockSet.has(a.letter)) || (a.id < b.id ? -1 : 1));
+    for (const tile of candidates.slice(0, shortage)) {
+      const index = nextHand.indexOf(tile);
+      discard.push(tile);
+      nextHand[index] = null;
+      emptyIndices.push(index);
+    }
+  }
   const metrics = countHandMetrics(nextHand, lockSet);
 
   const canAccept = (tile, slotsLeft, enforceAvoid, enforceCaps) => {
@@ -87,7 +107,7 @@ export function refillHandBalanced(hand, bag, discard, rng, nextTurnLocks = [], 
     const needTotal = Math.max(0, 3 - metrics.vowels);
     const needU = metrics.hasQ && !metrics.hasU ? 1 : 0;
 
-    if (needU > 0 && !lockSet.has('U') && slotsLeft <= needU) return ch === 'U';
+    if (needU && !lockSet.has('U') && slotsLeft <= Math.max(1, needUnlocked)) return ch === 'U';
     if (slotsLeft <= needUnlocked) return isUnlockedVowel;
     if (needU > 0 && slotsLeft <= needUnlocked + needU) return ch === 'U';
     if (slotsLeft <= needTotal && !isVowel) return false;
@@ -134,7 +154,7 @@ export function refillHandBalanced(hand, bag, discard, rng, nextTurnLocks = [], 
     if (idx === -1) break;
 
     const [drawn] = bag.splice(idx, 1);
-    const placed = { ...drawn, rusted: false, hexed: false, justDrawn: true };
+    const placed = { ...drawn, rusted: false, hexed: false, justDrawn: true, turnsHeld: 0 };
     nextHand[emptyIndices[s]] = placed;
 
     metrics.counts.set(placed.letter, (metrics.counts.get(placed.letter) ?? 0) + 1);

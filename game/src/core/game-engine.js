@@ -1,759 +1,494 @@
 /**
- * Pure run & combat state machine for SPELLSMITH (zero DOM dependencies).
+ * Pure SPELLSMITH run transitions. Phases: title, draft, map, shop, rest, shrine, battle, summary.
+ * Run state: seed/ascension, embers, relics/maxRelicSlots, pendingRelicReplace, bagMods
+ * (letterBonus/extraLetters), routeMap (crossroadsIndex/choices/visited), shop/rest/shrine
+ * offers, boss (isElite/spriteId/paletteVariant/lastWordLength/usedWords), hand tiles
+ * (turnsHeld/bonusPoints), lastCastMeta, summaryRecord and cumulative stats.
+ * Flow: createRunState(seed, lexicon, ascension=0), setRunAscension(state, level),
+ * enterStarterDraft(state), chooseDraftRelic(state, relicId), chooseRouteNode(state, nodeId).
+ * Shop: buyShopItem(state, slotId), rerollShop(state), sellOwnedRelic(state, relicId),
+ * leaveShop(state). Draft/shop: resolveRelicReplace(state, dropRelicIdOrNull).
+ * chooseRestOption(state, optionId) accepts temper:LETTER. chooseShrineOption(state, optionId)
+ * accepts transmute:RELIC_ID. Bare temper/transmute select the first offered target.
+ * Combat actions (state first): forgeTileByRackIndex(rackIndex), forgeTileByLetter(letter),
+ * unforgeTileAt(anvilPos), popLastForgedTile(), clearAnvilTiles(), shuffleRackOrder(),
+ * toggleReforgeMode(forceState=null), toggleReforgeCandidate(rackIndex), commitReforgeSwap(),
+ * castForgedWord(), scrapTurnFallback(). Read-only previews: evaluateCurrentAnvil(state)
+ * (formula + warnings), predictKeptHazardTargets(state), hasAnyPlayableWord(state).
+ * lastCastMeta: word/damage/pierced/isLethal/isPalindrome/effectiveMult/triggers/hazardsHit/
+ * embersEarned. It changes on a cast and clears on scrap or a new encounter. Save summary with
+ * summaryRecord: recordCompletedRun(state) from records.js.
  */
-
 import { BOSS_GAUNTLET, getBossTurnRules } from '../data/bosses.js';
-import { HAND_SIZE } from '../data/letters.js';
-import { RELIC_CATALOG, RELIC_ORDER, STARTER_RELIC_IDS } from '../data/relics.js';
-import { computeSpellDamage } from './damage-formula.js';
-import { createSeededRng, normalizeSeed } from './seeded-rng.js';
+import { scaleEncounter, wardenTurnBudget } from '../data/ascension.js';
+import { HAND_SIZE, VOWELS } from '../data/letters.js';
+import { RELIC_CATALOG, STARTER_RELIC_IDS } from '../data/relics.js';
+import { computeSpellDamage, tilePoints } from './damage-formula.js';
+import { normalizeSeed } from './seeded-rng.js';
 import { createBattleBag, refillHandBalanced, reforgeTilesBalanced } from './tile-bag.js';
+import { buildRest, buildRouteMap, buildShop, buildShrine, RARITY_PRICE, scopedRng, unownedRelics } from './route-map.js';
+import { summarizeRunRecord } from './records.js';
 
-function cloneBoss(template) {
+const hasRelic = (state, id) => state.relics.some((relic) => relic.id === id);
+const warn = (state, text) => ({ ...state, feedback: { kind: 'warn', text } });
+const byId = (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+const resale = (relic) => Math.floor(RARITY_PRICE[relic.rarity] / 2);
+const battleRng = (state, scope) => scopedRng(state, `bag:${state.actIndex}:${state.boss.id}${scope}`);
+const lockHand = (hand, locks) => hand.map((tile) => tile && ({ ...tile, locked: locks.includes(tile.letter) }));
+
+export function createRunState(seed, lexicon, ascension = 0) {
+  const level = Number.isInteger(ascension) && ascension >= 0 && ascension <= 5 ? ascension : 0;
   return {
-    ...template,
-    hp: template.maxHp,
-    turnsUsed: 0,
-  };
-}
-
-function getNextTurnLockList(boss, turn) {
-  if (turn >= boss.turns) return [];
-  return getBossTurnRules(boss, turn + 1).lockedVowels;
-}
-
-function syncHandLocks(hand, boss, turn) {
-  const lockSet = new Set(getBossTurnRules(boss, turn).lockedVowels);
-  return hand.map((tile) =>
-    tile ? { ...tile, locked: lockSet.has(tile.letter) } : null,
-  );
-}
-
-/** Pick 3 distinct draft relics deterministically, preferring 1 synergy + 1 varied/tactical. */
-export function buildDraftChoices(state) {
-  if (state.actIndex === 0 && state.relics.length === 0) {
-    return STARTER_RELIC_IDS.map((id) => RELIC_CATALOG[id]);
-  }
-  const ownedIds = new Set(state.relics.map((r) => r.id));
-  const ownedTags = new Set(state.relics.map((r) => r.tag));
-  const pool = RELIC_ORDER.filter((id) => !ownedIds.has(id)).map((id) => RELIC_CATALOG[id]);
-
-  const synergyPool = state.rng.shuffle(pool.filter((r) => ownedTags.has(r.tag)));
-  const generalPool = state.rng.shuffle(pool);
-  const picked = [];
-  const pickedIds = new Set();
-
-  if (synergyPool.length > 0) {
-    picked.push(synergyPool[0]);
-    pickedIds.add(synergyPool[0].id);
-  }
-  for (const relic of generalPool) {
-    if (picked.length >= 3) break;
-    if (pickedIds.has(relic.id)) continue;
-    picked.push(relic);
-    pickedIds.add(relic.id);
-  }
-  return picked;
-}
-
-/** Create a brand-new seeded run starting on the Ceremonial Title screen (`3B`). */
-export function createRunState(seedInput, lexicon) {
-  const seed = normalizeSeed(seedInput);
-  const rng = createSeededRng(seed);
-
-  return {
-    seed,
-    rng,
-    lexicon,
-    phase: 'title', // 'title' | 'draft' | 'battle' | 'summary'
-    outcome: null, // null | 'victory' | 'defeat'
-    actIndex: 0,
-    boss: null,
-    turn: 1,
-    relics: [],
-    draftOffers: [],
-    draftTitle: '',
-    draftSubtitle: '',
-    bag: [],
-    discard: [],
-    hand: Array(HAND_SIZE).fill(null),
-    anvilRackIndices: [],
-    reforgeMode: false,
-    reforgeSelected: [],
-    reforgesLeft: 2,
-    reforgeSwapLimit: 3,
-    reforgesMax: 2,
-    confirmZeroCast: false,
-    feedback: null,
-    lastCastBanner: null,
-    forgeLog: [],
-    bossRecords: [],
+    seed: normalizeSeed(seed), lexicon, ascension: level, turnBudget: wardenTurnBudget(level),
+    phase: 'title', outcome: null, actIndex: 0, boss: null, turn: 1, embers: level >= 2 ? 0 : 15,
+    maxRelicSlots: 5, relics: [], pendingRelicReplace: null, draftOffers: [], draftTitle: '', draftSubtitle: '',
+    bagMods: { letterBonus: {}, extraLetters: [] }, bagGilds: {}, bellowsBoon: 0,
+    routeMap: { crossroadsIndex: 0, choices: [], visited: [] }, shop: null, rest: null, shrine: null,
+    bag: [], discard: [], hand: Array(HAND_SIZE).fill(null), anvilRackIndices: [],
+    reforgeMode: false, reforgeSelected: [], reforgesLeft: 2, reforgesMax: 2, reforgeSwapLimit: 3, wardKeyPrimed: false,
+    visualShuffleCount: 0, confirmZeroCast: false, feedback: null, lastCastBanner: null, lastCastMeta: null,
+    forgeLog: [], bossRecords: [], summaryRecord: null,
     stats: {
-      bestWord: '-',
-      bestDamage: 0,
-      bestMultiplier: 1,
-      totalWordsCast: 0,
-      totalTurnsUsed: 0,
-      totalDamage: 0,
-      relicDamageBonus: {},
-      relicTriggers: {},
+      bestWord: '-', bestDamage: 0, bestMultiplier: 1, totalWordsCast: 0, totalTurnsUsed: 0,
+      totalDamage: 0, relicDamageBonus: {}, relicTriggers: {}, topSpells: [],
     },
   };
 }
 
-/** Transition from Ceremonial Title screen into Starter Relic Draft. */
+export function setRunAscension(state, level) {
+  if (state.phase !== 'title' || !Number.isInteger(level) || level < 0 || level > 5 || level === state.ascension) return state;
+  return createRunState(state.seed, state.lexicon, level);
+}
+
+export function buildDraftChoices(state) {
+  if (!state.boss) return STARTER_RELIC_IDS.map((id) => RELIC_CATALOG[id]);
+  const elite = state.boss.isElite;
+  const pool = unownedRelics(state, scopedRng(state, `${elite ? 'elite-draft' : 'draft'}:${state.actIndex}`));
+  const tags = new Set(state.relics.map(({ tag }) => tag));
+  const picks = [];
+  const pick = (test) => {
+    const relic = pool.find((r) => test(r) && !picks.includes(r) &&
+      (r.rarity !== 'legendary' || !picks.some((p) => p.rarity === 'legendary')));
+    if (relic) picks.push(relic);
+  };
+  if (elite) pick((r) => r.rarity !== 'common');
+  if (!picks.some((r) => r.kind !== 'mult')) pick((r) => r.kind !== 'mult');
+  pick((r) => tags.has(r.tag));
+  while (picks.length < 3) pick(() => true);
+  return picks;
+}
+
 export function enterStarterDraft(state) {
-  const draftOffers = buildDraftChoices(state);
+  if (state.phase !== 'title') return state;
   return {
-    ...state,
-    phase: 'draft',
-    draftOffers,
-    draftTitle: 'CHOOSE YOUR STARTER RELIC',
-    draftSubtitle: 'SELECT 1 OF 3 FORGE RELICS TO BEGIN ACT I',
-    feedback: null,
+    ...state, phase: 'draft', draftOffers: buildDraftChoices(state),
+    draftTitle: 'CHOOSE YOUR STARTER RELIC', draftSubtitle: 'SELECT 1 OF 3 FORGE RELICS TO BEGIN ACT I',
   };
 }
 
-function startBossEncounter(state, actIndex) {
-  const template = BOSS_GAUNTLET[actIndex];
-  const boss = cloneBoss(template);
-  const hasBellows = state.relics.some((r) => r.id === 'master_bellows');
-  const reforgesMax = hasBellows ? 3 : 2;
-  const reforgeSwapLimit = hasBellows ? 4 : 3;
-
-  const bag = createBattleBag(state.rng);
+function startEncounter(state, actIndex, elitePreview = null) {
+  const template = elitePreview ?? scaleEncounter(BOSS_GAUNTLET[actIndex], state.ascension);
+  const boss = { ...template, hp: template.maxHp, turnsUsed: 0, lastWordLength: null, usedWords: [] };
+  const hasBellows = hasRelic(state, 'master_bellows');
+  const reforgesMax = (state.ascension === 5 && boss.id === 'last_word' ? 1 : 2)
+    + Number(hasBellows) + (boss.isElite ? 0 : state.bellowsBoon);
+  const rng = battleRng({ ...state, actIndex, boss }, '');
+  const bag = createBattleBag(rng, state.bagMods, state.bagGilds);
   const discard = [];
-  const nextTurnLocks = getNextTurnLockList(boss, 1);
-  let hand = refillHandBalanced(Array(HAND_SIZE).fill(null), bag, discard, state.rng, nextTurnLocks);
-  hand = syncHandLocks(hand, boss, 1);
-
-  return {
-    ...state,
-    phase: 'battle',
-    actIndex,
-    boss,
-    turn: 1,
-    bag,
-    discard,
-    hand,
-    anvilRackIndices: [],
-    reforgeMode: false,
-    reforgeSelected: [],
-    reforgesLeft: reforgesMax,
-    reforgesMax,
-    reforgeSwapLimit,
-    confirmZeroCast: false,
-    feedback: null,
-    lastCastBanner: null,
-    forgeLog: [],
-  };
-}
-
-/** Equip a drafted relic and start the next Boss encounter. */
-export function chooseDraftRelic(state, relicId) {
-  const picked = state.draftOffers.find((r) => r.id === relicId);
-  if (!picked) return state;
-
-  const nextRelics = [...state.relics, picked];
-  const nextAct = state.relics.length === 0 ? 0 : state.actIndex + 1;
-  return startBossEncounter({ ...state, relics: nextRelics, draftOffers: [] }, nextAct);
-}
-
-/** Move a rack tile onto the Spell Anvil if not already forged or locked. */
-export function forgeTileByRackIndex(state, rackIndex) {
-  if (state.phase !== 'battle') return state;
-  const tile = state.hand[rackIndex];
-  if (!tile) return state;
-  if (state.reforgeMode) return toggleReforgeCandidate(state, rackIndex);
-  if (state.anvilRackIndices.includes(rackIndex)) return unforgeTileAt(state, state.anvilRackIndices.indexOf(rackIndex));
-
-  if (tile.locked) {
-    return {
-      ...state,
-      confirmZeroCast: false,
-      feedback: { kind: 'frost', text: `"${tile.letter}" IS LOCKED THIS TURN BY ${state.boss.name}` },
-    };
+  const locks = getBossTurnRules(boss, 1).lockedLetters;
+  let hand = lockHand(refillHandBalanced([], bag, discard, rng, locks), locks);
+  if (state.ascension >= 4) {
+    const consonants = hand.filter((tile) => !VOWELS.has(tile.letter));
+    const target = consonants[rng.int(consonants.length)];
+    const status = boss.act <= 3 ? 'rusted' : 'hexed';
+    hand = hand.map((tile) => tile === target ? { ...tile, [status]: true } : tile);
   }
-
   return {
-    ...state,
-    anvilRackIndices: [...state.anvilRackIndices, rackIndex],
-    confirmZeroCast: false,
-    feedback: null,
+    ...state, phase: 'battle', actIndex, boss, turn: 1, bag, discard, hand,
+    draftOffers: [], shop: null, rest: null, shrine: null, bellowsBoon: boss.isElite ? state.bellowsBoon : 0,
+    reforgesLeft: reforgesMax, reforgesMax, reforgeSwapLimit: hasBellows ? 4 : 3, wardKeyPrimed: false,
+    anvilRackIndices: [], reforgeSelected: [], reforgeMode: false, confirmZeroCast: false,
+    feedback: null, lastCastBanner: null, lastCastMeta: null, forgeLog: [],
   };
 }
 
-/** Smart keyboard selection when player presses A-Z: prefer unlocked -> un-hexed -> un-rusted -> highest pts -> leftmost. */
+function finishDraft(state) {
+  const next = { ...state, draftOffers: [] };
+  if (!state.boss) return startEncounter(next, 0);
+  if (state.boss.isElite) return startEncounter(next, state.actIndex + 1);
+  return { ...next, phase: 'map', routeMap: buildRouteMap(state, state.actIndex) };
+}
+
+function offerRelic(state, relic) {
+  if (state.relics.length >= state.maxRelicSlots) return { ...state, pendingRelicReplace: relic };
+  const next = { ...state, relics: [...state.relics, relic] };
+  return state.phase === 'draft' ? finishDraft(next) : next;
+}
+
+export function chooseDraftRelic(state, relicId) {
+  if (state.phase !== 'draft' || state.pendingRelicReplace) return state;
+  const picked = state.draftOffers.find(({ id }) => id === relicId);
+  return picked ? offerRelic(state, picked) : state;
+}
+
+export function resolveRelicReplace(state, dropRelicIdOrNull) {
+  const pending = state.pendingRelicReplace;
+  if (!pending) return state;
+  let next = { ...state, pendingRelicReplace: null };
+  if (dropRelicIdOrNull === null) {
+    next.embers += 25;
+  } else {
+    const dropping = state.relics.find(({ id }) => id === dropRelicIdOrNull);
+    if (!dropping) return state;
+    next.relics = state.relics.map((relic) => relic === dropping ? pending : relic);
+    next.embers += resale(dropping);
+  }
+  return state.phase === 'draft' ? finishDraft(next) : next;
+}
+
+export function chooseRouteNode(state, nodeId) {
+  if (state.phase !== 'map') return state;
+  const node = state.routeMap.choices.find(({ id }) => id === nodeId);
+  if (!node) return state;
+  const { kind } = node;
+  const { crossroadsIndex, visited } = state.routeMap;
+  const next = { ...state, routeMap: { ...state.routeMap, visited: [...visited, { crossroadsIndex, kind }] } };
+  if (kind === 'elite') return startEncounter(next, state.actIndex, node.elitePreview);
+  if (kind === 'shop') return { ...next, phase: 'shop', shop: buildShop(state, 0) };
+  if (kind === 'rest') return { ...next, phase: 'rest', rest: buildRest(state) };
+  return { ...next, phase: 'shrine', shrine: buildShrine(state) };
+}
+
+export function buyShopItem(state, slotId) {
+  if (state.phase !== 'shop' || state.pendingRelicReplace) return state;
+  const item = state.shop.items.find((offer) => offer.slotId === slotId && !offer.sold);
+  if (!item || (item.relic && hasRelic(state, item.relic.id))) return state;
+  if (state.embers < item.cost) return warn(state, 'NOT ENOUGH EMBERS');
+  const next = {
+    ...state, embers: state.embers - item.cost, feedback: null,
+    shop: { ...state.shop, items: state.shop.items.map((offer) => offer === item ? { ...offer, sold: true } : offer) },
+  };
+  if (item.kind === 'relic') return offerRelic(next, item.relic);
+  return { ...next, bagGilds: { ...state.bagGilds, [item.letter]: (state.bagGilds[item.letter] ?? 0) + item.bonus } };
+}
+
+export function rerollShop(state) {
+  if (state.phase !== 'shop' || state.pendingRelicReplace) return state;
+  if (state.embers < state.shop.rerollCost) return warn(state, 'NOT ENOUGH EMBERS');
+  return { ...state, shop: buildShop(state, state.shop.rerollCount + 1), embers: state.embers - state.shop.rerollCost, feedback: null };
+}
+
+export function sellOwnedRelic(state, relicId) {
+  if (state.phase !== 'shop' || state.pendingRelicReplace) return state;
+  const relic = state.relics.find(({ id }) => id === relicId);
+  return relic ? { ...state, relics: state.relics.filter((r) => r !== relic), embers: state.embers + resale(relic) } : state;
+}
+
+export function leaveShop(state) {
+  return state.phase === 'shop' && !state.pendingRelicReplace ? startEncounter(state, state.actIndex + 1) : state;
+}
+
+export function chooseRestOption(state, optionId) {
+  if (state.phase !== 'rest') return state;
+  const [id, letter] = optionId.split(':');
+  const option = state.rest.options.find((o) => o.id === id && (!letter || o.letter === letter));
+  if (!option) return state;
+  const next = { ...state };
+  if (id === 'bellows') next.bellowsBoon++;
+  if (id === 'embers') next.embers += 35;
+  if (id === 'temper') {
+    const chosen = option.letter;
+    const { letterBonus } = state.bagMods;
+    next.bagMods = { ...state.bagMods, letterBonus: { ...letterBonus, [chosen]: (letterBonus[chosen] ?? 0) + 1 } };
+  }
+  return startEncounter(next, state.actIndex + 1);
+}
+
+export function chooseShrineOption(state, optionId) {
+  if (state.phase !== 'shrine') return state;
+  const [id, relicId] = optionId.split(':');
+  const option = state.shrine.options.find((o) => o.id === id);
+  if (!option) return state;
+  const next = { ...state };
+  if (id === 'pass') next.embers += 20;
+  if (id === 'gold_vein') next.bagMods = { ...state.bagMods, extraLetters: [...state.bagMods.extraLetters, 'K', 'X'] };
+  if (id === 'transmute') {
+    const chosen = relicId ?? option.eligibleRelicIds[0];
+    if (!option.eligibleRelicIds.includes(chosen)) return state;
+    const old = RELIC_CATALOG[chosen];
+    const pool = unownedRelics(state, scopedRng(state, `shrine:${state.actIndex}`));
+    const relic = pool.find((r) => RARITY_PRICE[r.rarity] > RARITY_PRICE[old.rarity]);
+    if (!relic) return state;
+    next.relics = state.relics.map((r) => r.id === chosen ? relic : r);
+  }
+  return startEncounter(next, state.actIndex + 1);
+}
+
+export function forgeTileByRackIndex(state, rackIndex) {
+  const tile = state.hand[rackIndex];
+  if (state.phase !== 'battle' || !tile) return state;
+  if (state.reforgeMode) return toggleReforgeCandidate(state, rackIndex);
+  const existing = state.anvilRackIndices.indexOf(rackIndex);
+  if (existing !== -1) return unforgeTileAt(state, existing);
+  if (tile.locked) return { ...state, confirmZeroCast: false, feedback: { kind: 'frost', text: `"${tile.letter}" IS LOCKED THIS TURN` } };
+  return { ...state, anvilRackIndices: [...state.anvilRackIndices, rackIndex], confirmZeroCast: false, feedback: null };
+}
+
 export function forgeTileByLetter(state, letterRaw) {
   if (state.phase !== 'battle') return state;
   const letter = letterRaw.toUpperCase();
   if (!/^[A-Z]$/.test(letter)) return state;
-
-  if (state.reforgeMode) {
-    const idx = state.hand.findIndex(
-      (t, i) => t && t.letter === letter && !state.reforgeSelected.includes(i),
-    );
-    if (idx !== -1) return toggleReforgeCandidate(state, idx);
-    return { ...state, feedback: { kind: 'warn', text: `NO AVAILABLE "${letter}" LEFT TO MARK` } };
-  }
-
-  const usedSet = new Set(state.anvilRackIndices);
-  const candidates = [];
-  for (let i = 0; i < state.hand.length; i++) {
-    const t = state.hand[i];
-    if (t && t.letter === letter && !usedSet.has(i)) {
-      candidates.push({ index: i, tile: t });
-    }
-  }
-
-  if (candidates.length === 0) {
-    return {
-      ...state,
-      confirmZeroCast: false,
-      feedback: { kind: 'warn', text: `NO "${letter}" AVAILABLE IN HAND` },
-    };
-  }
-
-  const unlocked = candidates.filter((c) => !c.tile.locked);
-  if (unlocked.length === 0) {
-    return {
-      ...state,
-      confirmZeroCast: false,
-      feedback: { kind: 'frost', text: `LOCKED LETTER "${letter}" CANNOT BE USED THIS TURN` },
-    };
-  }
-
-  unlocked.sort((a, b) => {
-    if (a.tile.hexed !== b.tile.hexed) return a.tile.hexed ? 1 : -1;
-    if (a.tile.rusted !== b.tile.rusted) return a.tile.rusted ? 1 : -1;
-    const ptsA = a.tile.rusted ? 1 : a.tile.basePoints;
-    const ptsB = b.tile.rusted ? 1 : b.tile.basePoints;
-    if (ptsA !== ptsB) return ptsB - ptsA;
-    return a.index - b.index;
-  });
-
-  return {
-    ...state,
-    anvilRackIndices: [...state.anvilRackIndices, unlocked[0].index],
-    confirmZeroCast: false,
-    feedback: null,
-  };
+  const selected = state.reforgeMode ? state.reforgeSelected : state.anvilRackIndices;
+  const candidates = state.hand.map((tile, index) => ({ tile, index })).filter(
+    ({ tile, index }) => tile?.letter === letter && !selected.includes(index),
+  );
+  candidates.sort((a, b) => Number(a.tile.locked) - Number(b.tile.locked) ||
+    Number(a.tile.hexed) - Number(b.tile.hexed) || Number(a.tile.rusted) - Number(b.tile.rusted) ||
+    tilePoints(b.tile) - tilePoints(a.tile) || byId(a.tile, b.tile));
+  return candidates.length ? forgeTileByRackIndex(state, candidates[0].index)
+    : warn({ ...state, confirmZeroCast: false }, `NO "${letter}" AVAILABLE IN HAND`);
 }
 
-/** Remove one tile at `anvilPos` back to its original rack slot. */
 export function unforgeTileAt(state, anvilPos) {
-  if (state.phase !== 'battle') return state;
-  if (anvilPos < 0 || anvilPos >= state.anvilRackIndices.length) return state;
-  const next = state.anvilRackIndices.filter((_, idx) => idx !== anvilPos);
-  return { ...state, anvilRackIndices: next, confirmZeroCast: false, feedback: null };
+  if (state.phase !== 'battle' || anvilPos < 0 || anvilPos >= state.anvilRackIndices.length) return state;
+  return { ...state, anvilRackIndices: state.anvilRackIndices.filter((_, i) => i !== anvilPos), confirmZeroCast: false, feedback: null };
 }
 
-/** Pop the rightmost tile off the Spell Anvil (Backspace). */
 export function popLastForgedTile(state) {
-  if (state.phase !== 'battle' || state.anvilRackIndices.length === 0) return state;
   return unforgeTileAt(state, state.anvilRackIndices.length - 1);
 }
 
-/** Clear all tiles from the Spell Anvil back to the rack (Esc). */
 export function clearAnvilTiles(state) {
   if (state.phase !== 'battle') return state;
   return { ...state, anvilRackIndices: [], confirmZeroCast: false, feedback: null };
 }
 
-/** Shuffle display positions of rack tiles while preserving anvil selection indices accurately. */
 export function shuffleRackOrder(state) {
   if (state.phase !== 'battle') return state;
-  const order = state.rng.shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8]);
-  const inverse = new Array(HAND_SIZE);
-  order.forEach((oldIdx, newIdx) => {
-    inverse[oldIdx] = newIdx;
-  });
-
-  const nextHand = order.map((oldIdx) => state.hand[oldIdx]);
-  const nextAnvil = state.anvilRackIndices.map((oldIdx) => inverse[oldIdx]);
-  const nextReforge = state.reforgeSelected.map((oldIdx) => inverse[oldIdx]);
-
+  const order = scopedRng(state, `visual:${state.visualShuffleCount}`).shuffle(state.hand.map((_, i) => i));
   return {
-    ...state,
-    hand: nextHand,
-    anvilRackIndices: nextAnvil,
-    reforgeSelected: nextReforge,
-    feedback: null,
+    ...state, visualShuffleCount: state.visualShuffleCount + 1, hand: order.map((i) => state.hand[i]),
+    anvilRackIndices: state.anvilRackIndices.map((i) => order.indexOf(i)),
+    reforgeSelected: state.reforgeSelected.map((i) => order.indexOf(i)), feedback: null,
   };
 }
 
-/** Toggle Reforge mode or select/deselect rack tiles for swapping. */
 export function toggleReforgeMode(state, forceState = null) {
   if (state.phase !== 'battle') return state;
-  const target = forceState === null ? !state.reforgeMode : forceState;
-  if (target && state.reforgesLeft <= 0) {
-    return {
-      ...state,
-      reforgeMode: false,
-      reforgeSelected: [],
-      feedback: { kind: 'warn', text: 'NO REFORGE CHARGES LEFT IN THIS BATTLE' },
-    };
-  }
+  const target = forceState ?? !state.reforgeMode;
+  if (target && state.reforgesLeft <= 0) return warn(state, 'NO REFORGE CHARGES LEFT IN THIS BATTLE');
   return {
-    ...state,
-    reforgeMode: target,
-    reforgeSelected: [],
-    anvilRackIndices: target ? [] : state.anvilRackIndices,
-    confirmZeroCast: false,
-    feedback: target
-      ? { kind: 'info', text: `REFORGE MODE: SELECT UP TO ${state.reforgeSwapLimit} TILES, THEN PRESS ENTER` }
-      : null,
+    ...state, reforgeMode: target, reforgeSelected: [], anvilRackIndices: target ? [] : state.anvilRackIndices,
+    confirmZeroCast: false, feedback: target
+      ? { kind: 'info', text: `SELECT UP TO ${state.reforgeSwapLimit} TILES, THEN PRESS ENTER` } : null,
   };
 }
 
-/** Toggle one tile index for Reforge swapping (enters Reforge mode automatically on right-click). */
 export function toggleReforgeCandidate(state, rackIndex) {
-  if (state.phase !== 'battle') return state;
-  if (state.reforgesLeft <= 0) {
-    return {
-      ...state,
-      feedback: { kind: 'warn', text: 'NO REFORGE CHARGES LEFT IN THIS BATTLE' },
-    };
-  }
-  if (!state.hand[rackIndex]) return state;
-
-  const already = state.reforgeSelected.includes(rackIndex);
-  let nextSelected;
-  if (already) {
-    nextSelected = state.reforgeSelected.filter((i) => i !== rackIndex);
-  } else {
-    if (state.reforgeSelected.length >= state.reforgeSwapLimit) {
-      return {
-        ...state,
-        reforgeMode: true,
-        feedback: { kind: 'warn', text: `MAX ${state.reforgeSwapLimit} TILES PER REFORGE` },
-      };
-    }
-    nextSelected = [...state.reforgeSelected, rackIndex];
-  }
-
+  if (state.phase !== 'battle' || !state.hand[rackIndex]) return state;
+  if (state.reforgesLeft <= 0) return warn(state, 'NO REFORGE CHARGES LEFT IN THIS BATTLE');
+  if (state.hand[rackIndex].locked && !hasRelic(state, 'ward_key')) return warn(state, 'WARDEN’S KEY REQUIRED TO SWAP LOCKED TILES');
+  const selected = state.reforgeSelected;
+  const removing = selected.includes(rackIndex);
+  if (!removing && selected.length >= state.reforgeSwapLimit) return warn(state, `MAX ${state.reforgeSwapLimit} TILES PER REFORGE`);
   return {
-    ...state,
-    reforgeMode: nextSelected.length > 0 || state.reforgeMode,
-    anvilRackIndices: [],
-    reforgeSelected: nextSelected,
-    confirmZeroCast: false,
-    feedback: null,
+    ...state, reforgeMode: true, anvilRackIndices: [], confirmZeroCast: false, feedback: null,
+    reforgeSelected: removing ? selected.filter((i) => i !== rackIndex) : [...selected, rackIndex],
   };
 }
 
-/** Execute Reforge swap without costing a turn. */
 export function commitReforgeSwap(state) {
   if (state.phase !== 'battle') return state;
-  if (state.reforgesLeft <= 0 || state.reforgeSelected.length === 0) {
-    return {
-      ...state,
-      feedback: { kind: 'warn', text: 'SELECT 1+ TILES TO REFORGE' },
-    };
-  }
-
-  const nextLocks = getBossTurnRules(state.boss, state.turn).lockedVowels;
-  const swappedText = state.reforgeSelected.map((i) => state.hand[i].letter).join(', ');
-  let nextHand = reforgeTilesBalanced(
-    state.hand,
-    state.reforgeSelected,
-    state.bag,
-    state.discard,
-    state.rng,
-    nextLocks,
-  );
-  nextHand = syncHandLocks(nextHand, state.boss, state.turn);
-
+  if (state.reforgesLeft <= 0 || !state.reforgeSelected.length) return warn(state, 'SELECT 1+ TILES TO REFORGE');
+  const bag = [...state.bag];
+  const discard = [...state.discard];
+  const locks = getBossTurnRules(state.boss, state.turn).lockedLetters;
+  const rng = battleRng(state, `:reforge:${state.reforgesLeft}`);
+  const selected = [...state.reforgeSelected].sort((a, b) => byId(state.hand[a], state.hand[b]));
+  const hand = lockHand(reforgeTilesBalanced(state.hand, selected, bag, discard, rng, locks), locks);
   return {
-    ...state,
-    hand: nextHand,
-    reforgeMode: false,
-    reforgeSelected: [],
-    reforgesLeft: state.reforgesLeft - 1,
-    feedback: { kind: 'good', text: `REFORGED [${swappedText}] — FREE ACTION` },
+    ...state, bag, discard, hand, reforgeMode: false, reforgeSelected: [], reforgesLeft: state.reforgesLeft - 1,
+    wardKeyPrimed: state.wardKeyPrimed || (state.reforgesLeft === state.reforgesMax && hasRelic(state, 'ward_key')),
+    feedback: { kind: 'good', text: 'REFORGED · FREE ACTION' },
   };
 }
 
-/** Return the current live damage preview for whatever is sitting on the Spell Anvil. */
 export function evaluateCurrentAnvil(state) {
   if (state.phase !== 'battle') return null;
-  const tiles = state.anvilRackIndices.map((idx) => state.hand[idx]).filter(Boolean);
-  return computeSpellDamage({
-    tiles,
-    relics: state.relics,
-    boss: state.boss,
-    turn: state.turn,
-    lexicon: state.lexicon,
-  });
+  const tiles = state.anvilRackIndices.map((idx) => state.hand[idx]);
+  return computeSpellDamage({ ...state, tiles, unspentCount: state.hand.filter(Boolean).length - tiles.length });
 }
 
-/** Predict which kept tile indices will be hit by end-of-turn RUST or HEX hazards. */
 export function predictKeptHazardTargets(state) {
   if (state.phase !== 'battle') return new Map();
-  const rules = getBossTurnRules(state.boss, state.turn);
-  if (!rules.endHazardKind || rules.endHazardCount <= 0) return new Map();
-
-  const usedSet = new Set(state.anvilRackIndices);
-  const candidates = [];
-  for (let i = 0; i < state.hand.length; i++) {
-    const t = state.hand[i];
-    if (!t || usedSet.has(i)) continue;
-    if (rules.endHazardKind === 'RUST' && t.rusted) continue;
-    if (rules.endHazardKind === 'HEX' && t.hexed) continue;
-    const pts = t.rusted ? 1 : t.basePoints;
-    candidates.push({ index: i, pts });
-  }
-
-  candidates.sort((a, b) => b.pts - a.pts || a.index - b.index);
-  const map = new Map();
-  for (const picked of candidates.slice(0, rules.endHazardCount)) {
-    map.set(picked.index, rules.endHazardKind);
-  }
-  return map;
+  const { endHazardKind, endHazardCount } = getBossTurnRules(state.boss, state.turn);
+  if (!endHazardCount) return new Map();
+  const status = endHazardKind === 'RUST' ? 'rusted' : 'hexed';
+  const kept = state.hand.map((tile, i) => ({ tile, i })).filter(
+    ({ tile, i }) => tile && !tile[status] && !state.anvilRackIndices.includes(i),
+  );
+  kept.sort((a, b) => tilePoints(b.tile) - tilePoints(a.tile) || byId(a.tile, b.tile));
+  return new Map(kept.slice(0, endHazardCount).map(({ i }) => [i, endHazardKind]));
 }
 
-function applyEndOfTurnHazards(hand, boss, turn) {
-  const rules = getBossTurnRules(boss, turn);
-  if (!rules.endHazardKind || rules.endHazardCount <= 0) return { hand, hitLetters: [] };
-
-  const candidates = [];
-  for (let i = 0; i < hand.length; i++) {
-    const t = hand[i];
-    if (!t) continue;
-    if (rules.endHazardKind === 'RUST' && t.rusted) continue;
-    if (rules.endHazardKind === 'HEX' && t.hexed) continue;
-    const pts = t.rusted ? 1 : t.basePoints;
-    candidates.push({ index: i, pts });
-  }
-  candidates.sort((a, b) => b.pts - a.pts || a.index - b.index);
-
-  const nextHand = [...hand];
-  const hitLetters = [];
-  for (const target of candidates.slice(0, rules.endHazardCount)) {
-    const orig = nextHand[target.index];
-    nextHand[target.index] =
-      rules.endHazardKind === 'RUST'
-        ? { ...orig, rusted: true }
-        : { ...orig, hexed: true };
-    hitLetters.push(orig.letter);
-  }
-  return { hand: nextHand, hitLetters };
+function runGrade(turns, ascension) {
+  if (turns <= (ascension === 5 ? 16 : 17)) return 'S';
+  if (turns <= 21) return 'A';
+  return turns <= 25 ? 'B' : 'C';
 }
 
-function computeRunGrade(totalTurnsUsed) {
-  if (totalTurnsUsed <= 11) return 'S';
-  if (totalTurnsUsed <= 13) return 'A';
-  if (totalTurnsUsed <= 15) return 'B';
-  return 'C';
+function finishBattle(state, receipt, lethal) {
+  const { boss, actIndex } = state;
+  const record = {
+    id: boss.id, isElite: boss.isElite, act: boss.act, roman: boss.roman, name: boss.name,
+    turnsUsed: boss.turnsUsed, maxTurns: boss.turns, killingWord: receipt.word,
+    killingDamage: receipt.damage, status: lethal ? 'DEFEATED' : 'SURVIVED',
+  };
+  const next = { ...state, bossRecords: [...state.bossRecords, record] };
+  if (!lethal || (!boss.isElite && actIndex === BOSS_GAUNTLET.length - 1)) {
+    next.phase = 'summary';
+    next.outcome = lethal ? 'victory' : 'defeat';
+    next.stats = { ...next.stats, grade: lethal ? runGrade(next.stats.totalTurnsUsed, next.ascension) : 'F' };
+    next.summaryRecord = summarizeRunRecord(next);
+    return next;
+  }
+  return {
+    ...next, phase: 'draft', draftOffers: buildDraftChoices(next),
+    draftTitle: `✓ ${boss.name} DEFEATED · CHOOSE 1 RELIC`,
+    draftSubtitle: boss.isElite ? 'ELITE REWARD · RARE+ DRAFT' : 'TAKE A RELIC BEFORE THE CROSSROADS',
+  };
 }
 
-/** Cast the forged word on the Spell Anvil, apply damage, check defeat/victory, and advance turn. */
+function spendTurn(state, result, spentIndices) {
+  const word = result?.analysis.word ?? 'SCRAP';
+  const damage = result?.finalDamage ?? 0;
+  const hp = Math.max(0, state.boss.hp - damage);
+  const lethal = hp === 0;
+  const boss = { ...state.boss, hp, turnsUsed: state.boss.turnsUsed + 1 };
+  const stats = { ...state.stats, totalTurnsUsed: state.stats.totalTurnsUsed + Number(!boss.isElite) };
+  const earned = lethal ? (boss.isElite ? 45 : 25) + (boss.turns - state.turn) * 5 + Math.min(10, Math.floor(result.overkill / 10)) : 0;
+  const receipt = {
+    turn: state.turn, word, length: result?.analysis.length ?? 0, damage, hpBefore: state.boss.hp, hpAfter: hp,
+    pierced: result?.pierced ?? false, hexSuppressed: result?.hexSuppressed ?? false,
+    shieldBlocked: result ? Math.min(result.effectiveShield, result.afterBoss) : 0, mult: result?.effectiveMult ?? 1,
+  };
+  const hazardsHit = [];
+  let lastCastMeta = null;
+  if (result) {
+    boss.lastWordLength = word.length;
+    boss.usedWords = [...boss.usedWords, word];
+    stats.totalWordsCast++;
+    stats.totalDamage += damage;
+    stats.bestMultiplier = Math.max(stats.bestMultiplier, result.effectiveMult);
+    if (damage >= stats.bestDamage) {
+      stats.bestDamage = damage;
+      stats.bestWord = word;
+    }
+    stats.topSpells = [...stats.topSpells, { word, damage }].sort((a, b) => b.damage - a.damage).slice(0, 5);
+    stats.relicTriggers = { ...stats.relicTriggers };
+    stats.relicDamageBonus = { ...stats.relicDamageBonus };
+    const triggers = [];
+    let mult = 1;
+    for (const relic of state.relics) {
+      const add = result.additives.find(({ id }) => id === relic.id);
+      const multiplier = result.multipliers.find(({ id }) => id === relic.id);
+      if (relic.id === 'seer_eye') {
+        const naturalPierce = getBossTurnRules(boss, state.turn).pierceMinLen;
+        const label = result.pierced && word.length < naturalPierce ? '−1 PRC'
+          : result.analysis.hasHex && result.effectiveMult > 1 ? 'HEX BYPASS' : null;
+        if (label) {
+          triggers.push({ relicId: relic.id, label });
+          stats.relicTriggers[relic.id] = (stats.relicTriggers[relic.id] ?? 0) + 1;
+        }
+      }
+      if (!add && !multiplier) continue;
+      const nextMult = Math.min(result.effectiveMult, mult * (multiplier?.factor ?? 1));
+      if (!add && nextMult === mult) continue;
+      const extra = add ? add.amount * result.effectiveMult : result.subtotal * (nextMult - mult);
+      stats.relicDamageBonus[relic.id] = (stats.relicDamageBonus[relic.id] ?? 0) + extra;
+      stats.relicTriggers[relic.id] = (stats.relicTriggers[relic.id] ?? 0) + 1;
+      triggers.push({ relicId: relic.id, label: add ? `+${add.amount}` : `×${nextMult / mult}` });
+      mult = nextMult;
+    }
+    lastCastMeta = {
+      word, damage, pierced: result.pierced, isLethal: lethal, isPalindrome: result.analysis.isPalindrome,
+      effectiveMult: result.effectiveMult, triggers, hazardsHit, embersEarned: earned,
+    };
+  }
+
+  const banner = result ? `"${word}" DEALT ${damage} DMG${result.pierced ? ' [PIERCE]' : ''}`
+    : 'SCRAP TURN · REDREW TILES FOR 0 DMG';
+  const next = {
+    ...state, boss, stats, embers: state.embers + earned, lastCastMeta, lastCastBanner: banner,
+    forgeLog: [receipt, ...state.forgeLog].slice(0, 3), anvilRackIndices: [], confirmZeroCast: false,
+    wardKeyPrimed: !result && state.wardKeyPrimed, feedback: null,
+  };
+  if (lethal || state.turn >= boss.turns) return finishBattle(next, receipt, lethal);
+
+  const targets = predictKeptHazardTargets({ ...state, anvilRackIndices: spentIndices });
+  const spent = new Set(spentIndices);
+  const discard = [...state.discard, ...spentIndices.map((i) => state.hand[i]).sort(byId)];
+  const kept = state.hand.map((tile, i) => spent.has(i) ? null : {
+    ...tile, turnsHeld: tile.turnsHeld + 1, rusted: tile.rusted || targets.get(i) === 'RUST',
+    hexed: tile.hexed || targets.get(i) === 'HEX',
+  });
+  if (targets.size) hazardsHit.push({ kind: targets.values().next().value, letters: [...targets.keys()].map((i) => kept[i].letter) });
+  const turn = state.turn + 1;
+  const locks = getBossTurnRules(boss, turn).lockedLetters;
+  const bag = [...state.bag];
+  const hand = lockHand(refillHandBalanced(kept, bag, discard, battleRng(state, `:turn:${turn}`), locks), locks);
+  if (locks.length) {
+    const letters = [...new Set(hand.filter((tile) => tile.locked).map((tile) => tile.letter))].sort();
+    if (letters.length) hazardsHit.push({ kind: locks.some((l) => !VOWELS.has(l)) ? 'LOCK_CONS' : 'LOCK', letters });
+  }
+  const note = hazardsHit.map(({ kind, letters }) => ` · ${kind} ${letters.join(',')}`).join('');
+  return { ...next, turn, hand, bag, discard, feedback: { kind: result ? 'good' : 'info', text: banner + note } };
+}
+
 export function castForgedWord(state) {
-  if (state.phase !== 'battle') return state;
-  const evalResult = evaluateCurrentAnvil(state);
-  if (!evalResult || !evalResult.valid) {
-    return {
-      ...state,
-      confirmZeroCast: false,
-      feedback: {
-        kind: evalResult?.reasonCode === 'LOCKED_TILE' ? 'frost' : 'error',
-        text: evalResult?.reasonText ?? 'INVALID SPELL',
-      },
-    };
-  }
-
-  // Warn once before casting a 0-DMG word (prevents accidental misclicks while still allowing tactical tile burn).
-  if (evalResult.finalDamage === 0 && !state.confirmZeroCast) {
-    return {
-      ...state,
-      confirmZeroCast: true,
-      feedback: {
-        kind: 'warn',
-        text: '0 DMG CAST — PRESS ENTER AGAIN TO BURN TILES & ADVANCE TURN',
-      },
-    };
-  }
-
-  const word = evalResult.analysis.word;
-  const dmg = evalResult.finalDamage;
-  const hpBefore = state.boss.hp;
-  const hpAfter = Math.max(0, hpBefore - dmg);
-  const nextBoss = { ...state.boss, hp: hpAfter, turnsUsed: state.boss.turnsUsed + 1 };
-
-  const receipt = {
-    turn: state.turn,
-    word,
-    length: evalResult.analysis.length,
-    damage: dmg,
-    hpBefore,
-    hpAfter,
-    pierced: evalResult.pierced,
-    hexSuppressed: evalResult.hexSuppressed,
-    shieldBlocked: Math.min(evalResult.effectiveShield, evalResult.afterBoss),
-    mult: evalResult.effectiveMult,
+  if (state.phase !== 'battle' || state.reforgeMode) return state;
+  const result = evaluateCurrentAnvil(state);
+  if (!result.valid) return {
+    ...state, confirmZeroCast: false,
+    feedback: { kind: result.reasonCode === 'LOCKED_TILE' ? 'frost' : 'error', text: result.reasonText },
   };
-
-  const nextLog = [receipt, ...state.forgeLog].slice(0, 3);
-  const nextStats = {
-    ...state.stats,
-    totalWordsCast: state.stats.totalWordsCast + 1,
-    totalTurnsUsed: state.stats.totalTurnsUsed + 1,
-    totalDamage: state.stats.totalDamage + dmg,
-    bestMultiplier: Math.max(state.stats.bestMultiplier, evalResult.effectiveMult),
-    bestWord: dmg >= state.stats.bestDamage ? word : state.stats.bestWord,
-    bestDamage: Math.max(state.stats.bestDamage, dmg),
-    relicDamageBonus: { ...state.stats.relicDamageBonus },
-    relicTriggers: { ...state.stats.relicTriggers },
-  };
-
-  for (const add of evalResult.additives) {
-    nextStats.relicTriggers[add.id] = (nextStats.relicTriggers[add.id] ?? 0) + 1;
-    nextStats.relicDamageBonus[add.id] = (nextStats.relicDamageBonus[add.id] ?? 0) + add.amount * evalResult.effectiveMult;
+  if (!result.finalDamage && !state.confirmZeroCast) {
+    return { ...warn(state, '0 DMG CAST · PRESS ENTER AGAIN TO ADVANCE TURN'), confirmZeroCast: true };
   }
-  for (const mult of evalResult.multipliers) {
-    nextStats.relicTriggers[mult.id] = (nextStats.relicTriggers[mult.id] ?? 0) + 1;
-    const extraFromMult = evalResult.subtotal * (mult.factor - 1);
-    nextStats.relicDamageBonus[mult.id] = (nextStats.relicDamageBonus[mult.id] ?? 0) + extraFromMult;
-  }
-
-  // Boss defeated!
-  if (hpAfter <= 0) {
-    const bossRecord = {
-      act: nextBoss.act,
-      roman: nextBoss.roman,
-      name: nextBoss.name,
-      turnsUsed: nextBoss.turnsUsed,
-      maxTurns: nextBoss.turns,
-      killingWord: word,
-      killingDamage: dmg,
-      status: 'DEFEATED',
-    };
-    const nextRecords = [...state.bossRecords, bossRecord];
-
-    if (state.actIndex >= BOSS_GAUNTLET.length - 1) {
-      return {
-        ...state,
-        phase: 'summary',
-        outcome: 'victory',
-        boss: nextBoss,
-        forgeLog: nextLog,
-        bossRecords: nextRecords,
-        stats: { ...nextStats, grade: computeRunGrade(nextStats.totalTurnsUsed) },
-        anvilRackIndices: [],
-        confirmZeroCast: false,
-        feedback: null,
-      };
-    }
-
-    const nextBossPreview = BOSS_GAUNTLET[state.actIndex + 1];
-    const draftOffers = buildDraftChoices({ ...state, relics: state.relics, actIndex: state.actIndex + 1 });
-    return {
-      ...state,
-      phase: 'draft',
-      boss: nextBoss,
-      forgeLog: nextLog,
-      bossRecords: nextRecords,
-      stats: nextStats,
-      draftOffers,
-      draftTitle: `✓ ${nextBoss.name} DEFEATED · CHOOSE 1 RELIC`,
-      draftSubtitle: `NEXT WARDEN: ${nextBossPreview.name} (${nextBossPreview.summaryShort})`,
-      anvilRackIndices: [],
-      confirmZeroCast: false,
-      feedback: null,
-    };
-  }
-
-  // Boss survived: check turn limit defeat.
-  if (state.turn >= nextBoss.turns) {
-    const bossRecord = {
-      act: nextBoss.act,
-      roman: nextBoss.roman,
-      name: nextBoss.name,
-      turnsUsed: nextBoss.turnsUsed,
-      maxTurns: nextBoss.turns,
-      killingWord: word,
-      killingDamage: dmg,
-      status: 'SURVIVED',
-    };
-    return {
-      ...state,
-      phase: 'summary',
-      outcome: 'defeat',
-      boss: nextBoss,
-      forgeLog: nextLog,
-      bossRecords: [...state.bossRecords, bossRecord],
-      stats: { ...nextStats, grade: 'F' },
-      anvilRackIndices: [],
-      confirmZeroCast: false,
-      feedback: null,
-    };
-  }
-
-  // Remove used tiles -> discard, apply end-of-turn hazard on kept tiles, refill for turn + 1.
-  const usedSet = new Set(state.anvilRackIndices);
-  const nextDiscard = [...state.discard];
-  let keptHand = state.hand.map((tile, idx) => {
-    if (!tile) return null;
-    if (usedSet.has(idx)) {
-      nextDiscard.push({ ...tile, rusted: false, hexed: false, justDrawn: false });
-      return null;
-    }
-    return tile;
-  });
-
-  const hazardOutcome = applyEndOfTurnHazards(keptHand, nextBoss, state.turn);
-  keptHand = hazardOutcome.hand;
-
-  const nextTurn = state.turn + 1;
-  const nextTurnLocks = getBossTurnRules(nextBoss, nextTurn).lockedVowels;
-  let refilledHand = refillHandBalanced(keptHand, state.bag, nextDiscard, state.rng, nextTurnLocks);
-  refilledHand = syncHandLocks(refilledHand, nextBoss, nextTurn);
-
-  const hazardMsg =
-    hazardOutcome.hitLetters.length > 0
-      ? ` · ${evalResult.turnRules.endHazardKind}: ${hazardOutcome.hitLetters.join(',')}`
-      : '';
-
-  return {
-    ...state,
-    boss: nextBoss,
-    turn: nextTurn,
-    discard: nextDiscard,
-    hand: refilledHand,
-    anvilRackIndices: [],
-    confirmZeroCast: false,
-    forgeLog: nextLog,
-    stats: nextStats,
-    lastCastBanner: `"${word}" DEALT ${dmg} DMG${evalResult.pierced ? ' [PIERCE]' : ''}${hazardMsg}`,
-    feedback: {
-      kind: 'good',
-      text: `"${word}" -> ${dmg} DMG${evalResult.pierced ? ' [⚡ PIERCE]' : ''}${hazardMsg}`,
-    },
-  };
+  return spendTurn(state, result, state.anvilRackIndices);
 }
 
-/** Emergency fallback: discard selected/all unlocked tiles, deal 0 DMG, and advance turn. */
 export function scrapTurnFallback(state) {
-  if (state.phase !== 'battle') return state;
-  const nextDiscard = [...state.discard];
-  const indicesToDump =
-    state.anvilRackIndices.length > 0
-      ? new Set(state.anvilRackIndices)
-      : new Set([0, 1, 2, 3].filter((i) => state.hand[i] && !state.hand[i].locked));
-
-  let keptHand = state.hand.map((tile, idx) => {
-    if (!tile) return null;
-    if (indicesToDump.has(idx)) {
-      nextDiscard.push({ ...tile, rusted: false, hexed: false, justDrawn: false });
-      return null;
-    }
-    return tile;
-  });
-
-  const receipt = {
-    turn: state.turn,
-    word: 'SCRAP',
-    length: 0,
-    damage: 0,
-    hpBefore: state.boss.hp,
-    hpAfter: state.boss.hp,
-    pierced: false,
-    hexSuppressed: false,
-    shieldBlocked: 0,
-    mult: 1,
-  };
-  const nextLog = [receipt, ...state.forgeLog].slice(0, 3);
-  const nextTurnsUsed = state.stats.totalTurnsUsed + 1;
-  const nextBoss = { ...state.boss, turnsUsed: state.boss.turnsUsed + 1 };
-
-  if (state.turn >= nextBoss.turns) {
-    return {
-      ...state,
-      phase: 'summary',
-      outcome: 'defeat',
-      boss: nextBoss,
-      forgeLog: nextLog,
-      bossRecords: [
-        ...state.bossRecords,
-        {
-          act: nextBoss.act,
-          roman: nextBoss.roman,
-          name: nextBoss.name,
-          turnsUsed: nextBoss.turnsUsed,
-          maxTurns: nextBoss.turns,
-          killingWord: 'SCRAP',
-          killingDamage: 0,
-          status: 'SURVIVED',
-        },
-      ],
-      stats: { ...state.stats, totalTurnsUsed: nextTurnsUsed, grade: 'F' },
-      anvilRackIndices: [],
-    };
-  }
-
-  const hazardOutcome = applyEndOfTurnHazards(keptHand, nextBoss, state.turn);
-  keptHand = hazardOutcome.hand;
-  const hazardKind = getBossTurnRules(nextBoss, state.turn).endHazardKind;
-  const hazardMsg =
-    hazardOutcome.hitLetters.length > 0 ? ` · ${hazardKind}: ${hazardOutcome.hitLetters.join(',')}` : '';
-
-  const nextTurn = state.turn + 1;
-  const nextTurnLocks = getBossTurnRules(nextBoss, nextTurn).lockedVowels;
-  let refilledHand = refillHandBalanced(keptHand, state.bag, nextDiscard, state.rng, nextTurnLocks);
-  refilledHand = syncHandLocks(refilledHand, nextBoss, nextTurn);
-
-  return {
-    ...state,
-    boss: nextBoss,
-    turn: nextTurn,
-    discard: nextDiscard,
-    hand: refilledHand,
-    anvilRackIndices: [],
-    confirmZeroCast: false,
-    forgeLog: nextLog,
-    stats: { ...state.stats, totalTurnsUsed: nextTurnsUsed },
-    feedback: { kind: 'info', text: `SCRAP TURN — REDREW TILES FOR 0 DMG${hazardMsg}` },
-  };
+  if (state.phase !== 'battle' || state.reforgeMode) return state;
+  const indices = state.anvilRackIndices.length ? state.anvilRackIndices
+    : state.hand.map((tile, i) => ({ tile, i })).filter(({ tile }) => tile && !tile.locked)
+      .sort((a, b) => byId(a.tile, b.tile)).slice(0, 4).map(({ i }) => i);
+  return spendTurn(state, null, indices);
 }
 
 const playableCache = new WeakMap();
 
-/** Check quickly whether any valid >=3 letter word can currently be forged from unlocked tiles. */
+/** Any dictionary spell from unlocked tiles, including legal 0-damage casts. */
 export function hasAnyPlayableWord(state) {
   if (state.phase !== 'battle') return true;
-  const available = new Map();
-  const letters = [];
-  for (const t of state.hand) {
-    if (t && !t.locked) {
-      available.set(t.letter, (available.get(t.letter) ?? 0) + 1);
-      letters.push(t.letter);
-    }
-  }
-
-  // Render calls this every frame; memoise per lexicon by sorted unlocked letters.
+  const letters = state.hand.filter((tile) => tile && !tile.locked).map(({ letter }) => letter).sort().join('');
+  const excluded = state.boss.noRepeatWords ? state.boss.usedWords : [];
   let cache = playableCache.get(state.lexicon);
   if (!cache) playableCache.set(state.lexicon, (cache = new Map()));
-  const key = letters.sort().join('');
+  const key = [letters, ...excluded].join(':');
   if (cache.has(key)) return cache.get(key);
-
   let found = false;
   for (const word of state.lexicon.words) {
-    if (word.length > letters.length) continue;
-    const needed = new Map();
-    let ok = true;
-    for (let i = 0; i < word.length; i++) {
-      const ch = word[i];
-      const next = (needed.get(ch) ?? 0) + 1;
-      if (next > (available.get(ch) ?? 0)) {
-        ok = false;
-        break;
-      }
-      needed.set(ch, next);
+    if (word.length > letters.length || excluded.includes(word)) continue;
+    let remaining = letters;
+    for (const letter of word) {
+      const i = remaining.indexOf(letter);
+      if (i < 0) break;
+      remaining = remaining.slice(0, i) + remaining.slice(i + 1);
     }
-    if (ok) {
-      found = true;
-      break;
-    }
+    if (remaining.length !== letters.length - word.length) continue;
+    found = true;
+    break;
   }
   cache.set(key, found);
   return found;

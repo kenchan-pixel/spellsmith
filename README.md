@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01/kenchan-pixel/spellsmith/rank.svg)](https://make.fun/bounty/u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01)
 [![reward](https://make.fun/badge/u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01/kenchan-pixel/spellsmith/reward.svg)](https://make.fun/bounty/u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01?utm_source=github&utm_medium=readme&utm_campaign=u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01)
 
-An original offline tactical word-forging roguelike. Draft synergistic smithing relics, forge 3–9 letter English words on your Spell Anvil to shatter boss shields, carry key letters safely into upcoming turns, and defeat all 3 Wardens in 16 total turns or fewer.
+An original offline tactical word-forging roguelike. Forge 3–9 letter English words, carry tiles forward to Temper them, and build a five-slot loadout from 30 relics. Defeat five Wardens across four crossroads.
 
 ## Run it
 
@@ -26,12 +26,12 @@ Then open `http://127.0.0.1:4173/` (or jump straight to a deterministic run seed
 
 ## Core Rules & Controls
 
-- **Carry-Over Forge Rack (9 Tiles)**: Only forged tiles are discarded and redrawn at turn end; unused tiles carry forward so you can set up multi-turn combos or avoid incoming threats.
+- **Carry-Over Forge Rack** — Spend tiles from a nine-tile rack. Unused tiles become Tempered after a turn and can trigger carryover relics.
 - **Anti-Brick Guarantees**: Every refill aims for 3–5 vowels (`A, E, I, O, U`), always keeps 2+ vowels usable next turn despite Warden vowel locks (adding extra vowels only when a lock forces it), and pairs `Q` with `U`. If no word can be forged, `0` / **SCRAP TURN** redraws for 0 DMG.
-- **Transparent Damage Formula**:
-  `Final DMG = max(0, (Sum of Letters + Sum(+ADD Relics)) × Product(×MULT Relics) − Effective Shield)`
-- **Shield Pierce**: Words of **5+ letters** (6+ on Turn 5 of Act II) trigger **PIERCE**, ignoring Boss Shield completely.
-- **Threats & Reforge**: Wardens telegraph end-of-turn **RUST** (tile drops to `1 pt`), **LOCK** (vowel groups unusable), and **HEX** (forging a hexed tile disables all `×MULT` relics for that cast). Spend battle **Reforge** charges (`Tab` or right-click) to swap and cleanse bad tiles without spending a turn.
+- **Spell damage** — Add tile points and additive relic bonuses, apply the effective multiplier and Warden passives, then subtract Shield. Forge at the telegraphed Pierce length to ignore Shield.
+- **Threats & Reforge** — RUST drops a tile to 1 point. LOCK blocks the indicated vowels or consonants. HEX suppresses multiplier relics. MIRROR halves the damage of consecutive spells of equal length. DAMPEN caps the multiplier at ×2. EPILOGUE forbids repeat words and halves short words until FINALE. Reforge swaps tiles without spending a turn.
+- **Crossroads & Embers** — Win Embers by defeating enemies quickly and overkilling. Challenge an Elite for a Rare+ draft, trade at a Peddler, take a Hearth boon, or visit a Shrine. Elite defeat ends the run. Elite turns are excluded from grading.
+- **Ascension & grade** — A0–A5 are available from the start. The Warden budget is 28 turns and falls to 25 at A5. Victory grades are S at 17 turns or fewer (16 at A5), A through 21, B through 25, and C thereafter. Defeat scores F. Seed records stay in this browser.
 
 ### Controls
 
@@ -52,6 +52,10 @@ MAKEFUN_OUTPUT_DIR=./out node main.ts
 ```
 
 Deterministic packager writing `game/`, `screenshots/`, and canonical `dossier.json` into `MAKEFUN_OUTPUT_DIR` (defaults to `/output`).
+
+For a headless balance check, run `node scripts/verify-balance.mjs`.
+
+Word list credit — ENABLE, public domain.
 
 ---
 

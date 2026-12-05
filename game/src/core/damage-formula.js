@@ -1,274 +1,122 @@
-/**
- * Pure-integer damage pipeline returning a complete live formula breakdown for UI & simulation.
- */
-
 import { getBossTurnRules } from '../data/bosses.js';
 import { isValidWord } from '../lexicon/lexicon.js';
 import { analyzeWordTiles } from './word-analysis.js';
 
-function evaluateAdditiveRelic(relicId, analysis) {
-  switch (relicId) {
-    case 'prefix_anvil':
-      return analysis.prefixMatch
-        ? { amount: 6, detail: `[${analysis.prefixMatch.affix}]` }
-        : { amount: 0, detail: '' };
-    case 'suffix_forge':
-      return analysis.suffixMatch
-        ? { amount: 6, detail: `[${analysis.suffixMatch.affix}]` }
-        : { amount: 0, detail: '' };
-    case 'heavy_metal':
-      return analysis.rareTiles.length > 0
-        ? { amount: analysis.rareTiles.length * 5, detail: analysis.rareTiles.join(',') }
-        : { amount: 0, detail: '' };
-    case 'longbow_seal':
-      return analysis.length > 4
-        ? { amount: (analysis.length - 4) * 3, detail: `${analysis.length} len` }
-        : { amount: 0, detail: '' };
-    case 'vowel_spark':
-      return analysis.vowelCount >= 3
-        ? { amount: analysis.vowelCount * 2, detail: `${analysis.vowelCount} vowels` }
-        : { amount: 0, detail: '' };
-    case 'twin_tongs':
-      return analysis.repeatedLetters.length > 0
-        ? { amount: analysis.repeatedLetters.length * 4, detail: analysis.repeatedLetters.join(',') }
-        : { amount: 0, detail: '' };
-    case 'grammarian_glass':
-      return analysis.origin?.inflected
-        ? { amount: 5, detail: `${analysis.origin.root}->${analysis.word}` }
-        : { amount: 0, detail: '' };
-    default:
-      return { amount: 0, detail: '' };
-  }
+const additiveRules = {
+  prefix_anvil: (a) => [a.prefixMatch ? 6 : 0, a.prefixMatch?.affix],
+  suffix_forge: (a) => [a.suffixMatch ? 6 : 0, a.suffixMatch?.affix],
+  heavy_metal: (a) => [a.rareTiles.length * 5, a.rareTiles.join(',')],
+  longbow_seal: (a) => [(a.length - 4) * 3, `${a.length} letters`],
+  vowel_spark: (a) => [a.vowelCount >= 3 ? a.vowelCount * 2 : 0, `${a.vowelCount} vowels`],
+  twin_tongs: (a) => [a.repeatedLetters.length * 4, a.repeatedLetters.join(',')],
+  grammarian_glass: (a) => a.origin?.inflected ? [5, `${a.origin.root} → ${a.word}`] : [],
+  ember_tongs: (a) => [a.temperedCount * 2, `${a.temperedCount} Tempered`],
+  quench_oil: (a, c) => [Math.min(18, c.unspentCount * 3), `${c.unspentCount} kept`],
+  twin_runes: (a) => [a.hasAdjacentDouble ? 6 : 0, 'Adjacent double'],
+  alphabet_sigil: (a) => [a.seqPairs * 3, `${a.seqPairs} ascending pairs`],
+  runesmith_scroll: (a, c) => [c.pierced || (c.shield === 0 && a.length >= 5) ? 5 : 0, c.pierced ? 'Pierced' : 'Unshielded'],
+  feather_quill: (a) => [a.counts.size, `${a.counts.size} distinct`],
+  gilded_die: (a) => [a.tier2Count * 2, `${a.tier2Count} iron tiles`],
+  alchemist_gem: (a) => [a.length >= 5 && a.rareTiles.length ? 8 : 0, a.rareTiles.join(',')],
+  miser_purse: (a, c) => [Math.min(12, Math.floor(c.embers / 10)), `${c.embers} Embers`],
+  ward_key: (a, c) => [c.wardKeyPrimed ? 4 : 0, 'First Reforge'],
+};
+
+const multiplierRules = {
+  echo_rune: (a) => a.hasRepeats ? 2 : 1,
+  pure_forge: (a) => a.isIsogram ? 2 : 1,
+  starmetal_core: (a) => a.rareTiles.length ? 2 : 1,
+  magnum_seal: (a) => a.length >= 7 ? 2 : 1,
+  bookend_crest: (a) => a.bookendMatch ? 2 : 1,
+  final_strike: (a, c) => c.turn >= c.boss.turns - 1 ? 2 : 1,
+  patient_crucible: (a) => a.temperedCount >= 3 ? 2 : 1,
+  cadence_bell: (a, c) => a.word[0] === c.boss.usedWords?.at(-1)?.[0] ? 2 : 1,
+  mirror_die: (a) => a.isPalindrome ? 3 : 1,
+  colossus_hammer: (a) => a.length >= 8 ? 3 : 1,
+  obsidian_skull: (a) => a.length >= 4 && a.vowelCount <= 1 ? 2 : 1,
+};
+
+export function tilePoints(tile) {
+  return tile.rusted ? 1 : tile.basePoints + (tile.bonusPoints ?? 0);
 }
 
-function evaluateMultiplierRelic(relicId, analysis, boss, turn) {
-  switch (relicId) {
-    case 'echo_rune':
-      return analysis.hasRepeats
-        ? { factor: 2, detail: `${analysis.repeatedLetters.join(',')} repeat` }
-        : { factor: 1, detail: '' };
-    case 'pure_forge':
-      return analysis.isIsogram
-        ? { factor: 2, detail: `${analysis.length} unique` }
-        : { factor: 1, detail: '' };
-    case 'starmetal_core':
-      return analysis.rareTiles.length > 0
-        ? { factor: 2, detail: analysis.rareTiles.join(',') }
-        : { factor: 1, detail: '' };
-    case 'magnum_seal':
-      return analysis.length >= 7
-        ? { factor: 2, detail: `${analysis.length} len` }
-        : { factor: 1, detail: '' };
-    case 'bookend_crest':
-      return analysis.bookendMatch
-        ? { factor: 2, detail: `${analysis.word[0]}...${analysis.word[0]}` }
-        : { factor: 1, detail: '' };
-    case 'final_strike':
-      return turn >= boss.turns - 1
-        ? { factor: 2, detail: `T${turn}/${boss.turns}` }
-        : { factor: 1, detail: '' };
-    default:
-      return { factor: 1, detail: '' };
-  }
-}
-
-/**
- * Compute full spell validation and damage breakdown for a given Anvil tile sequence.
- */
-export function computeSpellDamage({ tiles, relics, boss, turn, lexicon }) {
+export function computeSpellDamage({ tiles, relics, boss, turn, lexicon, embers = 0, unspentCount = 9 - tiles.length, wardKeyPrimed = false }) {
   const analysis = analyzeWordTiles(tiles, lexicon);
+  const { word, length } = analysis;
   const turnRules = getBossTurnRules(boss, turn);
-  const lockedSet = new Set(turnRules.lockedVowels);
-  const word = analysis.word;
-
-  if (tiles.length === 0) {
-    return {
-      valid: false,
-      reasonCode: 'EMPTY',
-      reasonText: 'CLICK TILES OR TYPE A-Z TO FORGE A SPELL',
-      analysis,
-      turnRules,
-      base: 0,
-      additives: [],
-      multipliers: [],
-      suppressedMultipliers: [],
-      hexSuppressed: false,
-      effectiveMult: 1,
-      subtotal: 0,
-      raw: 0,
-      bossRuleNote: null,
-      shield: turnRules.shield,
-      effectiveShield: turnRules.shield,
-      pierced: false,
-      finalDamage: 0,
-      projectedHp: boss.hp,
-      isLethal: false,
-      overkill: 0,
-    };
+  const { shield, lockedLetters, finale, multCap } = turnRules;
+  const warnings = [];
+  const warn = (kind, text) => warnings.push({ kind, text });
+  const seer = relics.some(({ id }) => id === 'seer_eye');
+  const hexSuppressed = analysis.hasHex && !seer;
+  const invalid = (reasonCode, reasonText) => ({
+    valid: false, reasonCode, reasonText, analysis, turnRules, warnings,
+    base: 0, additives: [], multipliers: [], suppressedMultipliers: [], hexSuppressed,
+    effectiveMult: 1, subtotal: 0, raw: 0, afterBoss: 0, bossRuleNote: null,
+    shield, effectiveShield: shield, pierced: false, finalDamage: 0, projectedHp: boss.hp, isLethal: false, overkill: 0,
+  });
+  if (!length) return invalid('EMPTY', 'CLICK TILES OR TYPE A-Z TO FORGE A SPELL');
+  const locked = tiles.find((tile) => tile.locked || lockedLetters.includes(tile.letter));
+  if (locked) return invalid('LOCKED_TILE', `LOCKED LETTER "${locked.letter}" CANNOT BE USED THIS TURN`);
+  if (length < 3) return invalid('TOO_SHORT', `FORGE AT LEAST 3 LETTERS TO CAST (${length}/3)`);
+  if (!isValidWord(lexicon, word)) return invalid('NOT_IN_LEXICON', `"${word}" — NOT IN DICTIONARY`);
+  if (boss.noRepeatWords && boss.usedWords?.includes(word)) {
+    warn('EPILOGUE', `EPILOGUE: ${word} WAS ALREADY CAST`);
+    return invalid('REPEATED_WORD', warnings[0].text);
   }
 
-  const lockedUsed = tiles.find((t) => lockedSet.has(t.letter));
-  if (lockedUsed) {
-    return {
-      valid: false,
-      reasonCode: 'LOCKED_TILE',
-      reasonText: `LOCKED LETTER "${lockedUsed.letter}" CANNOT BE USED THIS TURN`,
-      analysis,
-      turnRules,
-      base: 0,
-      additives: [],
-      multipliers: [],
-      suppressedMultipliers: [],
-      hexSuppressed: analysis.hasHex,
-      effectiveMult: 1,
-      subtotal: 0,
-      raw: 0,
-      bossRuleNote: null,
-      shield: turnRules.shield,
-      effectiveShield: turnRules.shield,
-      pierced: false,
-      finalDamage: 0,
-      projectedHp: boss.hp,
-      isLethal: false,
-      overkill: 0,
-    };
-  }
-
-  if (tiles.length < 3) {
-    return {
-      valid: false,
-      reasonCode: 'TOO_SHORT',
-      reasonText: `FORGE AT LEAST 3 LETTERS TO CAST (${tiles.length}/3)`,
-      analysis,
-      turnRules,
-      base: 0,
-      additives: [],
-      multipliers: [],
-      suppressedMultipliers: [],
-      hexSuppressed: analysis.hasHex,
-      effectiveMult: 1,
-      subtotal: 0,
-      raw: 0,
-      bossRuleNote: null,
-      shield: turnRules.shield,
-      effectiveShield: turnRules.shield,
-      pierced: false,
-      finalDamage: 0,
-      projectedHp: boss.hp,
-      isLethal: false,
-      overkill: 0,
-    };
-  }
-
-  if (!isValidWord(lexicon, word)) {
-    return {
-      valid: false,
-      reasonCode: 'NOT_IN_LEXICON',
-      reasonText: `"${word}" — NOT IN DICTIONARY`,
-      analysis,
-      turnRules,
-      base: 0,
-      additives: [],
-      multipliers: [],
-      suppressedMultipliers: [],
-      hexSuppressed: analysis.hasHex,
-      effectiveMult: 1,
-      subtotal: 0,
-      raw: 0,
-      bossRuleNote: null,
-      shield: turnRules.shield,
-      effectiveShield: turnRules.shield,
-      pierced: false,
-      finalDamage: 0,
-      projectedHp: boss.hp,
-      isLethal: false,
-      overkill: 0,
-    };
-  }
-
-  // Step 2: Base tile sum (rusted tiles are clamped to 1).
-  const base = tiles.reduce((sum, tile) => sum + (tile.rusted ? 1 : tile.basePoints), 0);
-
-  // Step 3: Additive relics in equipped slot order.
+  const pierceMinLen = seer ? Math.max(4, turnRules.pierceMinLen - 1) : turnRules.pierceMinLen;
+  const pierced = shield > 0 && pierceMinLen > 0 && length >= pierceMinLen;
+  const context = { turn, boss, pierced, shield, embers, unspentCount, wardKeyPrimed };
+  const base = tiles.reduce((sum, tile) => sum + tilePoints(tile) + Number(finale), 0);
   const additives = [];
-  let additiveSum = 0;
-  for (const relic of relics) {
-    if (relic.kind !== 'add') continue;
-    const res = evaluateAdditiveRelic(relic.id, analysis);
-    if (res.amount > 0) {
-      additives.push({ id: relic.id, name: relic.name, amount: res.amount, detail: res.detail });
-      additiveSum += res.amount;
-    }
-  }
-
-  // Step 4: Subtotal.
-  const subtotal = base + additiveSum;
-
-  // Step 5: Multiplier relics (suppressed when any HEX tile is forged).
   const matchedMultipliers = [];
-  for (const relic of relics) {
-    if (relic.kind !== 'mult') continue;
-    const res = evaluateMultiplierRelic(relic.id, analysis, boss, turn);
-    if (res.factor > 1) {
-      matchedMultipliers.push({ id: relic.id, name: relic.name, factor: res.factor, detail: res.detail });
+  let subtotal = base;
+  let fullMult = 1;
+  for (const { id, name, ruleShort } of relics) {
+    const [amount, detail] = additiveRules[id]?.(analysis, context) ?? [];
+    if (amount > 0) {
+      additives.push({ id, name, amount, detail });
+      subtotal += amount;
+    }
+    const factor = multiplierRules[id]?.(analysis, context) ?? 1;
+    if (factor > 1) {
+      matchedMultipliers.push({ id, name, factor, detail: ruleShort });
+      fullMult *= factor;
     }
   }
-
-  const hexSuppressed = analysis.hasHex;
   const multipliers = hexSuppressed ? [] : matchedMultipliers;
   const suppressedMultipliers = hexSuppressed ? matchedMultipliers : [];
-  const effectiveMult = multipliers.reduce((prod, m) => prod * m.factor, 1);
+  const effectiveMult = hexSuppressed ? 1 : Math.min(fullMult, multCap);
+  if (hexSuppressed) warn('HEX', 'HEX: MULTIPLIER RELICS SUPPRESSED');
+  if (!hexSuppressed && fullMult > multCap) warn('DAMPEN', `DAMPEN: ×${fullMult} → ×${multCap}`);
+  if (finale) warn('FINALE', 'FINALE: +1 PT PER TILE · 0 SHIELD');
 
-  // Step 6: Raw damage.
   const raw = subtotal * effectiveMult;
-
-  // Step 7: Boss rule passives (BLUNT / VOID / SILENCE).
   let afterBoss = raw;
   let bossRuleNote = null;
-  if (analysis.length < turnRules.minDamageLength) {
+  if (length < turnRules.minDamageLength) {
+    const kind = turnRules.minDamageLength === 5 ? 'SILENCE' : 'VOID';
     afterBoss = 0;
-    bossRuleNote =
-      turnRules.minDamageLength >= 5
-        ? 'SILENCE: <5 LETTERS DEAL 0 DMG'
-        : 'VOID: 3-LETTER SPELLS DEAL 0 DMG';
-  } else if (turnRules.threeLetterHalf && analysis.length === 3) {
-    afterBoss = Math.floor(raw / 2);
-    bossRuleNote = `BLUNT: 3 LETTERS HALVED (${raw} -> ${afterBoss})`;
+    bossRuleNote = `${kind}: <${turnRules.minDamageLength} LETTERS DEAL 0 DMG`;
+    warn(kind, bossRuleNote);
+  } else {
+    const half = boss.mirrorLengthHalf && length === boss.lastWordLength ? 'MIRROR'
+      : !finale && length <= boss.shortHalfMaxLen ? 'EPILOGUE'
+      : turnRules.threeLetterHalf && length === 3 ? 'BLUNT' : null;
+    if (half) {
+      afterBoss = Math.floor(raw / 2);
+      bossRuleNote = `${half}: ${length} LETTERS · ½ DMG (${raw} → ${afterBoss})`;
+      warn(half, bossRuleNote);
+    }
   }
-
-  // Step 8: Shield & PIERCE check.
-  const shield = turnRules.shield;
-  const pierced = shield > 0 && turnRules.pierceMinLen > 0 && analysis.length >= turnRules.pierceMinLen;
   const effectiveShield = pierced ? 0 : shield;
-  const finalDamage = afterBoss === 0 ? 0 : Math.max(0, afterBoss - effectiveShield);
-
-  // Step 9: Boss HP projection.
-  const isLethal = finalDamage >= boss.hp;
-  const projectedHp = Math.max(0, boss.hp - finalDamage);
-  const overkill = Math.max(0, finalDamage - boss.hp);
-
+  const finalDamage = Math.max(0, afterBoss - effectiveShield);
   return {
-    valid: true,
-    reasonCode: 'VALID',
-    reasonText: 'VALID SPELL',
-    analysis,
-    turnRules,
-    base,
-    additives,
-    multipliers,
-    suppressedMultipliers,
-    hexSuppressed,
-    effectiveMult,
-    subtotal,
-    raw,
-    afterBoss,
-    bossRuleNote,
-    shield,
-    effectiveShield,
-    pierced,
-    finalDamage,
-    projectedHp,
-    isLethal,
-    overkill,
+    valid: true, reasonCode: 'VALID', reasonText: 'VALID SPELL', analysis,
+    turnRules: { ...turnRules, pierceMinLen }, warnings, base, additives, multipliers,
+    suppressedMultipliers, hexSuppressed, effectiveMult, subtotal, raw, afterBoss, bossRuleNote,
+    shield, effectiveShield, pierced, finalDamage, projectedHp: Math.max(0, boss.hp - finalDamage),
+    isLethal: finalDamage >= boss.hp, overkill: Math.max(0, finalDamage - boss.hp),
   };
 }
