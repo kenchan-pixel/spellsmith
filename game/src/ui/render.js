@@ -1,701 +1,415 @@
 /**
- * Renders all SPELLSMITH views (Title, Draft, Battle, Summary, Rules overlay) into #app.
+ * Renders all SPELLSMITH views into #app in a code-generated pixel-RPG style.
  */
 
-import { BOSS_GAUNTLET, getBossTurnRules } from '../data/bosses.js';
+import { BOSS_GAUNTLET } from '../data/bosses.js';
 import { RELIC_CATALOG } from '../data/relics.js';
-import { evaluateCurrentAnvil, hasAnyPlayableWord, predictKeptHazardTargets } from '../core/game-engine.js';
-import { BOSS_EMBLEMS, BRAND_CREST_SVG, RELIC_ICONS } from './icons.js';
 import { getLexiconCount } from '../lexicon/lexicon.js';
+import { evaluateCurrentAnvil, getSeedBest, hasAnyPlayableWord, loadRecords, predictKeptHazardTargets, recordCompletedRun } from './actions.js';
+import { pxIcon } from './icons.js';
+import { anvilURL, getTitleStage, getWardenView, pxText, spriteURL } from './pixel-sprites.js';
+import { renderMap, renderRelicReplace, renderRest, renderShop, renderShrine } from './screens.js';
+import { renderTutorial, tutorialStep } from './tutorial.js';
 
-function escapeHtml(text) {
-  return String(text)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
+export const esc = (t) => String(t ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+export const kc = (k) => `<span class="keycap">${k}</span>`;
+export const tilePts = (t) => (t.rusted ? 1 : t.basePoints + (t.bonusPoints ?? 0));
+const RARITY_COST = { common: 30, rare: 50, legendary: 75 };
+export const sellValue = (r) => r.sellValue ?? Math.floor((RARITY_COST[r.rarity] ?? 30) / 2);
+
+export const ASCENSIONS = [
+  ['APPRENTICE', 'Standard rules · 15 starting Embers'],
+  ['IRONCLAD', 'Wardens & Elites +15% max HP'],
+  ['LEAN FORGE', 'Start with 0 Embers · Shop prices +20%'],
+  ['HEAVY BASTION', 'Wardens +2 Shield on shielded turns'],
+  ['CURSED CRUCIBLE', 'Every battle starts with 1 tile Rusted / Hexed'],
+  ['GRANDMASTER', 'Acts III–V lose 1 turn · 25-turn budget'],
+];
+
+const mem = { phaseKey: '', turnKey: '', anvilLen: 0, hpKey: '', hp: 0, summaryRec: null, summaryKey: '' };
+
+function emberPill(state) {
+  return `<span class="embers" title="Embers (currency)">${pxIcon('flame', 20)}<b>${state.embers ?? 0}</b></span>`;
 }
 
 function renderHeader(state, audio) {
-  const stepperHtml =
+  const visited = state.routeMap?.visited ?? [];
+  const steps =
     state.phase === 'title'
-      ? `<span class="brand-tag">OFFLINE LEXICON · ${getLexiconCount(state.lexicon).toLocaleString('en-US')} WORDS</span>`
-      : `<div class="stepper" aria-label="Boss progression">
-          ${BOSS_GAUNTLET.map((b, i) => {
-            const cleared = state.bossRecords.some((r) => r.act === b.act && r.status === 'DEFEATED');
-            const current = state.phase === 'battle' && state.actIndex === i;
-            const cls = cleared ? 'done' : current ? 'active' : '';
-            const mark = cleared ? '✓' : current ? '●' : '○';
-            return `<span class="step-node ${cls}">${mark} ${b.roman}. ${b.name}</span>`;
-          }).join('<span class="step-arrow">→</span>')}
-        </div>`;
-
-  const sfxLabel = audio.isMuted() ? '🔇 SFX OFF' : '🔊 SFX ON';
-  return `
-    <header class="top-bar">
-      <div class="brand-lockup">
-        ${BRAND_CREST_SVG}
-        <span class="brand-name">SPELLSMITH</span>
-        ${state.phase === 'battle' ? `<span class="brand-tag">ACT ${state.boss.roman}</span>` : ''}
-      </div>
-      ${stepperHtml}
-      <div class="top-actions">
-        <span class="seed-badge">SEED #${escapeHtml(state.seed)}</span>
-        <button type="button" class="icon-btn" data-action="toggle-rules">[?] RULES</button>
-        <button type="button" class="icon-btn" data-action="toggle-sfx">${sfxLabel}</button>
-        <button type="button" class="icon-btn" data-action="restart-seed" title="Restart run">↻ NEW</button>
-      </div>
-    </header>
-  `;
+      ? `<span class="tagline">OFFLINE LEXICON · ${getLexiconCount(state.lexicon).toLocaleString('en-US')} WORDS</span>`
+      : `<nav class="stepper" aria-label="Warden progression">${BOSS_GAUNTLET.map((b, i) => {
+          const cleared = state.bossRecords.some((r) => r.act === b.act && r.status === 'DEFEATED');
+          const cur = state.actIndex === i && !cleared;
+          const v = visited.find((x) => x.crossroadsIndex === i);
+          const link = i < BOSS_GAUNTLET.length - 1 ? `<i class="trail ${cleared ? 'lit' : ''}">${v ? pxIcon(v.kind, 16) : ''}</i>` : '';
+          return `<span class="step ${cleared ? 'done' : cur ? 'cur' : ''}" title="${esc(b.name)}">${pxIcon('fort', 20)}${b.roman}</span>${link}`;
+        }).join('')}</nav>`;
+  const asc = state.ascension ?? 0;
+  return `<header class="topbar">
+    <div class="brand">${pxIcon('flame', 20)}${pxText('SPELLSMITH', 2)}</div>
+    ${steps}
+    <div class="top-right">
+      ${state.phase !== 'title' ? `${emberPill(state)}<span class="pill asc" title="${ASCENSIONS[asc]?.[0] ?? ''}">A${asc}</span>` : ''}
+      <span class="pill seed">#${esc(state.seed)}</span>
+      <button type="button" class="btn sm" data-action="toggle-rules">[?] CODEX</button>
+      <button type="button" class="btn sm" data-action="toggle-sfx">${audio.isMuted() ? 'SFX OFF' : 'SFX ON'}</button>
+      <button type="button" class="btn sm" data-action="restart-seed" title="New random run">NEW</button>
+    </div>
+  </header>`;
 }
 
+const HINTS = {
+  title: [['ENTER', 'Start run'], ['← →', 'Ascension'], ['?', 'Codex & records']],
+  draft: [['1 2 3', 'Pick relic'], ['?', 'Codex']],
+  map: [['1 2 3', 'Select path'], ['ENTER', 'Travel'], ['?', 'Codex']],
+  shop: [['1-4', 'Select ware'], ['ENTER', 'Buy'], ['R', 'Reroll'], ['ESC', 'Leave']],
+  rest: [['1 2 3', 'Select boon'], ['ENTER', 'Confirm']],
+  shrine: [['1 2 3', 'Select rite'], ['ENTER', 'Confirm'], ['ESC', 'Back']],
+  summary: [['ENTER', 'New seed'], ['R', 'Replay seed'], ['T', 'Title']],
+  battle: [['A-Z', 'Forge'], ['BKSP', 'Undo'], ['ENTER', 'Cast'], ['SPACE', 'Shuffle'], ['TAB/R-CLICK', 'Reforge'], ['1-9', 'Rack slot'], ['0', 'Scrap'], ['ESC', 'Clear']],
+};
 function renderFooter(phase) {
-  if (phase === 'title') {
-    return `<footer class="footer-bar">
-      <span><span class="keycap">ENTER</span> Start Run</span>
-      <span><span class="keycap">?</span> Full Relic &amp; Rule Codex</span>
-      <span>100% Offline · Zero Network · Mouse &amp; Keyboard Play</span>
-    </footer>`;
-  }
-  if (phase === 'draft') {
-    return `<footer class="footer-bar">
-      <span><span class="keycap">1</span> <span class="keycap">2</span> <span class="keycap">3</span> Pick Relic Card</span>
-      <span><span class="keycap">CLICK</span> Equip Relic &amp; Enter Battle</span>
-      <span><span class="keycap">?</span> Rules &amp; Mechanics</span>
-    </footer>`;
-  }
-  if (phase === 'summary') {
-    return `<footer class="footer-bar">
-      <span><span class="keycap">ENTER</span> New Random Seed</span>
-      <span><span class="keycap">R</span> Replay Same Seed</span>
-      <span><span class="keycap">T</span> Title &amp; Rules Screen</span>
-    </footer>`;
-  }
-  return `<footer class="footer-bar">
-    <span><span class="keycap">A-Z</span> Forge Letter</span>
-    <span><span class="keycap">BKSP</span> Undo</span>
-    <span><span class="keycap">ENTER</span> Cast Spell</span>
-    <span><span class="keycap">SPACE</span> Shuffle</span>
-    <span><span class="keycap">TAB</span> / <span class="keycap">R-CLICK</span> Reforge</span>
-    <span><span class="keycap">1-9</span> Rack Slot</span>
-    <span><span class="keycap">ESC</span> Clear</span>
-  </footer>`;
+  return `<footer class="footbar">${(HINTS[phase] ?? HINTS.battle).map(([k, t]) => `<span>${kc(k)} ${t}</span>`).join('')}<span class="dim">100% offline</span></footer>`;
 }
 
-function renderTitleScreen(state) {
-  return `
-    <main class="title-screen">
-      <section class="title-hero">
-        <div class="title-crest">${BRAND_CREST_SVG}</div>
-        <h1 class="title-wordmark">SPELLSMITH</h1>
-        <p class="title-subtitle">
-          A tactical word-forging roguelike. Forge English words from 9 letter tiles, stack relic formulas to pierce warden defenses, and carry key letters safely into future turns.
-        </p>
-      </section>
-
-      <section class="pillar-grid" aria-label="Core Rules">
-        <article class="pillar-card">
-          <span class="pillar-num">RULE 01 · CARRY-OVER</span>
-          <div class="pillar-title">Forge &amp; Hold Strategy</div>
-          <div class="pillar-body">
-            Click tiles or type <strong>A–Z</strong> to build 3–9 letter words. Only spent tiles redraw—unused tiles <strong>stay in your hand</strong> for the next turn.
-          </div>
-          <div class="pillar-example">Keep K(5), N(2) safe before vowel locks!</div>
-        </article>
-
-        <article class="pillar-card">
-          <span class="pillar-num">RULE 02 · LIVE FORMULA</span>
-          <div class="pillar-title">Stack Affixes &amp; Multipliers</div>
-          <div class="pillar-body">
-            Combine <strong>+ADD</strong> relics (prefixes, suffixes, rare metals) with <strong>×MULT</strong> runes (Echo, Pure). Words of 5+ letters <strong>PIERCE</strong> shields.
-          </div>
-          <div class="pillar-example">(14 + 6 PREFIX) × 2 ECHO = 40 DMG [PIERCE]</div>
-        </article>
-
-        <article class="pillar-card">
-          <span class="pillar-num">RULE 03 · TELEGRAPHS</span>
-          <div class="pillar-title">Read &amp; Cleanse Threats</div>
-          <div class="pillar-body">
-            Bosses announce <strong>RUST</strong>, <strong>LOCKED</strong> vowels, and multiplier-killing <strong>HEX</strong> curses in advance. Use free <strong>Reforge</strong> swaps to cleanse bad tiles.
-          </div>
-          <div class="pillar-example">Dodge E[HEX] with BOXING → 56 DMG LETHAL!</div>
-        </article>
-      </section>
-
-      <section class="legend-strip">
-        <div class="legend-items">
-          <span class="mini-pill t1">TIER 1 · 2PT (A E I O U L N R S T)</span>
-          <span class="mini-pill t2">TIER 2 · 3PT (B C D F G H M P V W Y)</span>
-          <span class="mini-pill t3">✦ TIER 3 · 5PT (J K Q X Z)</span>
-          <span class="mini-pill rust">RUST → 1PT</span>
-          <span class="mini-pill lock">LOCK → UNUSABLE</span>
-          <span class="mini-pill hex">HEX → NO ×MULT</span>
-        </div>
-      </section>
-
-      <section class="seed-controls">
-        <div class="seed-box">
-          <label class="seed-label" for="seed-input">RUN SEED:</label>
-          <input id="seed-input" class="seed-input" type="text" maxlength="18" value="${escapeHtml(state.seed)}" />
-          <button type="button" class="cta-secondary" data-action="random-seed">RANDOM</button>
-          <button type="button" class="cta-secondary" data-action="daily-seed">DAILY</button>
-        </div>
-        <button type="button" class="cta-primary" data-action="enter-forge">[ENTER] ENTER THE FORGE — PICK STARTER RELIC</button>
-      </section>
-    </main>
-  `;
+// ---------------- Title ----------------
+function renderTitle(state) {
+  const asc = state.ascension ?? 0;
+  const pb = getSeedBest(state.seed);
+  const rec = loadRecords();
+  const crownTo = rec?.global?.highestAscension ?? rec?.global?.highestAscensionCleared ?? -1;
+  const pbHtml = pb && (pb.runs ?? 0) > 0
+    ? `<div class="pb-ribbon">${pxIcon('star', 20)}<b>SEED BEST</b> GRADE ${esc(pb.bestGrade ?? '-')} · ${pb.bestTurns ?? '-'} TURNS · "${esc(pb.bestWord ?? '-')}" ${pb.bestDamage ?? 0} DMG${pb.highestAscensionCleared >= 0 ? ` · A${pb.highestAscensionCleared} CLEARED` : ''}</div>`
+    : `<div class="pb-ribbon dim">${pxIcon('star', 20)}NO RECORD ON THIS SEED YET — FORGE THE FIRST</div>`;
+  return `<main class="screen title-screen">
+    <div class="title-stage"><div class="title-slot"></div>
+      <h1 class="wordmark" aria-label="SPELLSMITH">${pxText('SPELLSMITH', 9)}</h1>
+      <p class="subtitle">A tactical word-forging roguelike · forge words · stack relics · pierce the Wardens</p>
+    </div>
+    <section class="pillars">
+      <article class="panel"><b>${pxIcon('hammer', 20)} FORGE &amp; HOLD</b><p>Build 3–9 letter words from 9 runestones. Unused tiles <em>stay in hand</em> — tempered for later.</p></article>
+      <article class="panel"><b>${pxIcon('gem', 20)} LIVE FORMULA</b><p>(Letters + <em>+ADD</em>) × <em>×MULT</em> − Shield. Words of 5+ letters <em>PIERCE</em>.</p></article>
+      <article class="panel"><b>${pxIcon('eye', 20)} READ THREATS</b><p>Wardens telegraph <em class="c-rust">RUST</em>, <em class="c-lock">LOCK</em> and <em class="c-hex">HEX</em>. Reforge bad tiles free.</p></article>
+    </section>
+    <section class="panel asc-bar" aria-label="Ascension">
+      <span class="lbl">ASCENSION</span>
+      <div class="asc-btns">${ASCENSIONS.map((_, i) => `<button type="button" class="asc-btn ${i === asc ? 'on' : ''}" data-action="set-asc" data-asc="${i}" aria-pressed="${i === asc}">${i <= crownTo ? '<i class="crown"></i>' : ''}A${i}</button>`).join('')}</div>
+      <span class="asc-desc"><b>${ASCENSIONS[asc][0]}</b> ${ASCENSIONS[asc][1]}${asc > 1 ? ' + all below' : asc === 1 ? '' : ''}</span>
+    </section>
+    <section class="seed-row">
+      <label class="lbl" for="seed-input">SEED</label>
+      <input id="seed-input" class="seed-input" type="text" maxlength="18" value="${esc(state.seed)}" spellcheck="false">
+      <button type="button" class="btn" data-action="random-seed">RANDOM</button>
+      <button type="button" class="btn" data-action="daily-seed">DAILY</button>
+      ${pbHtml}
+    </section>
+    <button type="button" class="btn cta burn" data-action="enter-forge">[ENTER] ENTER THE FORGE</button>
+  </main>`;
 }
 
-function renderDraftScreen(state) {
-  const bestWord = state.stats.bestWord !== '-' ? state.stats.bestWord : null;
-
-  return `
-    <main class="draft-screen">
-      <div class="draft-header">
-        <div>
-          <h1 class="draft-title">${escapeHtml(state.draftTitle)}</h1>
-        </div>
-        <span class="brand-tag">${state.relics.length} / 3 RELIC SLOTS FILLED</span>
-      </div>
-
-      <div class="draft-intel-banner">
-        <span>${escapeHtml(state.draftSubtitle)}</span>
-        <span>TIP: Click card or press [1], [2], [3]</span>
-      </div>
-
-      <section class="draft-cards" aria-label="Relic draft choices">
-        ${state.draftOffers
-          .map((relic, idx) => {
-            const badgeCls = relic.kind === 'mult' ? 'mult' : relic.kind === 'util' ? 'util' : '';
-            const sharesTag = state.relics.some((owned) => owned.tag === relic.tag);
-            return `
-              <button type="button" class="draft-card" data-action="pick-relic" data-relic-id="${relic.id}">
-                <div class="draft-card-top">
-                  <div class="draft-icon-wrap">${RELIC_ICONS[relic.icon] ?? ''}</div>
-                  <span class="draft-badge ${badgeCls}">${escapeHtml(relic.badge)}</span>
-                </div>
-                <div class="draft-card-name">${escapeHtml(relic.name)}</div>
-                <div class="draft-tag-row">
-                  <span class="tag-chip">${escapeHtml(relic.tag)}</span>
-                  ${sharesTag ? '<span class="tag-chip synergy">★ SYNERGY</span>' : ''}
-                </div>
-                <div class="draft-rule">${escapeHtml(relic.ruleShort)}</div>
-                <div class="draft-example">
-                  e.g. ${escapeHtml(relic.exampleNote)}
-                  ${bestWord ? `<br><span style="color:var(--text-parchment)">Last best: ${escapeHtml(bestWord)} (${state.stats.bestDamage} DMG)</span>` : ''}
-                </div>
-                <div class="draft-pick-cue">
-                  <span>EQUIP RELIC</span>
-                  <span class="keycap">${idx + 1}</span>
-                </div>
-              </button>
-            `;
-          })
-          .join('')}
-      </section>
-
-      <div class="draft-bottom-bar">
-        <span>OWNED RELICS: ${
-          state.relics.length === 0
-            ? 'NONE YET (CHOOSE STARTER ABOVE)'
-            : state.relics.map((r) => `${r.name} [${r.badge}]`).join(' · ')
-        }</span>
-        <span>BOSSES CLEARED: ${state.bossRecords.length} / 3</span>
-      </div>
-    </main>
-  `;
+// ---------------- Draft ----------------
+export function relicCard(relic, idx, { owned = [], action = 'pick-relic', extra = '', key = idx + 1, fk } = {}) {
+  const synergy = owned.some((o) => o.tag === relic.tag);
+  const rar = relic.rarity ?? 'common';
+  return `<button type="button" class="card relic-card r-${rar}" data-action="${action}" data-relic-id="${esc(relic.id)}" ${fk ? `data-fk="${fk}"` : ''} ${extra}>
+    <div class="node-ico">${pxIcon(relic.icon, 60)}<span class="badge k-${relic.kind}">${esc(relic.badge)}</span></div>
+    <div class="card-name">${esc(relic.name)}</div>
+    <div class="chips"><span class="chip rar">${rar.toUpperCase()}</span><span class="chip">${esc(relic.tag)}</span>${synergy ? '<span class="chip syn">★ SYNERGY</span>' : ''}</div>
+    <p class="card-rule">${esc(relic.ruleShort)}</p>
+    ${relic.exampleNote ? `<p class="card-ex">e.g. ${esc(relic.exampleNote)}</p>` : ''}
+    <div class="card-cue"><span>${action === 'pick-relic' ? 'EQUIP' : action === 'noop' ? 'NEW RELIC' : 'OFFER'}</span>${kc(key)}</div>
+  </button>`;
 }
 
-function renderBossPanel(state, evalResult) {
+function renderDraft(state) {
+  const max = state.maxRelicSlots ?? 3;
+  return `<main class="screen draft-screen">
+    <div class="screen-head">${pxText(state.draftTitle ?? 'CHOOSE A RELIC', 4)}<span class="pill">${state.relics.length} / ${max} RELIC SLOTS</span></div>
+    <p class="banner">${esc(state.draftSubtitle ?? '')}</p>
+    <section class="cards3">${(state.draftOffers ?? []).map((r, i) => relicCard(r, i, { owned: state.relics })).join('')}</section>
+    <div class="owned-strip"><span class="lbl">OWNED</span>${state.relics.length ? state.relics.map((r) => `<span class="chip">${pxIcon(r.icon, 20)}${esc(r.name)}</span>`).join('') : '<span class="dim">NONE YET — CHOOSE A STARTER</span>'}</div>
+  </main>`;
+}
+
+// ---------------- Battle ----------------
+function renderArena(state, ev) {
   const { boss, turn } = state;
-  const rules = evalResult.turnRules;
+  const rules = ev.turnRules;
   const hpPct = (boss.hp / boss.maxHp) * 100;
-  const previewDmg = evalResult.valid ? Math.min(boss.hp, evalResult.finalDamage) : 0;
-  const remainAfterPct = Math.max(0, ((boss.hp - previewDmg) / boss.maxHp) * 100);
-  const previewPct = Math.max(0, hpPct - remainAfterPct);
-
-  const urgentClass = turn >= boss.turns ? 'urgent' : '';
-  const shieldCls = rules.shield === 0 ? 'none' : evalResult.pierced ? 'pierced' : '';
-  const shieldText =
-    rules.shield === 0
-      ? '0 SHIELD'
-      : evalResult.pierced
-        ? `⚡ PIERCED (${rules.shield} IGNORED)`
-        : `🛡 ${rules.shield} SHIELD (${rules.pierceMinLen}+ PIERCE)`;
-
-  const intentTrackHtml = Array.from({ length: boss.turns }, (_, i) => {
-    const tNum = i + 1;
-    const slot = boss.schedule[tNum];
-    const cls = tNum < turn ? 'past' : tNum === turn ? 'current' : '';
-    return `<div class="track-step ${cls}">T${tNum}: ${escapeHtml(slot.trackLabel)}</div>`;
+  const prev = ev.valid ? Math.min(boss.hp, ev.finalDamage) : 0;
+  const afterPct = Math.max(0, ((boss.hp - prev) / boss.maxHp) * 100);
+  const hpKey = `${state.actIndex}|${boss.id}|${boss.isElite ? 1 : 0}`;
+  let trail = '';
+  if (mem.hpKey === hpKey && mem.hp > boss.hp) {
+    trail = `<div class="hp-trail" style="width:${((mem.hp / boss.maxHp) * 100).toFixed(1)}%;--to:${hpPct.toFixed(1)}%"></div>`;
+  }
+  mem.hpKey = hpKey;
+  mem.hp = boss.hp;
+  const shCls = rules.shield === 0 ? 'none' : ev.pierced ? 'pierced' : '';
+  const shTxt = rules.shield === 0 ? 'NO SHIELD' : ev.pierced ? `PIERCED · ${rules.shield} IGNORED` : `SHIELD ${rules.shield} · ${rules.pierceMinLen}+ PIERCES`;
+  const track = Array.from({ length: boss.turns }, (_, i) => {
+    const t = i + 1;
+    const cls = t < turn ? 'past' : t === turn ? 'cur' : '';
+    return `<div class="tstep ${cls}"><b>T${t}</b>${esc(boss.schedule?.[t]?.trackLabel ?? '')}</div>`;
   }).join('');
-
-  return `
-    <section class="boss-panel" aria-label="Boss arena">
-      <div class="boss-header">
-        <div class="boss-id">
-          ${BOSS_EMBLEMS[boss.emblem] ?? ''}
-          <div>
-            <h1 class="boss-name">${escapeHtml(boss.name)}</h1>
-            <div class="boss-sub">${escapeHtml(boss.subtitle)}</div>
-          </div>
-        </div>
-        <div class="turn-pill ${urgentClass}">TURN ${turn} / ${boss.turns}${turn === boss.turns ? ' · FINAL' : ''}</div>
+  return `<section class="panel arena ${boss.isElite ? 'elite' : ''}" aria-label="Warden">
+    <div class="stage-frame"><div class="warden-slot"></div>${boss.isElite ? '<div class="elite-tag">ELITE</div>' : `<div class="act-tag">ACT ${boss.roman ?? ''}</div>`}</div>
+    <div class="arena-info">
+      <div class="boss-head">
+        <div><h1 class="boss-name">${pxText(boss.name, 3)}</h1><div class="boss-sub">${esc(boss.subtitle ?? '')}</div></div>
+        <div class="turn-pill ${turn >= boss.turns ? 'urgent' : ''}">TURN ${turn}/${boss.turns}${turn === boss.turns ? ' · FINAL' : ''}</div>
       </div>
-
-      <div class="intent-track" title="Fixed turn-by-turn hazard schedule">
-        ${intentTrackHtml}
+      ${boss.isElite ? `<div class="elite-banner">${pxIcon('skull', 20)} ELITE — DOESN'T COUNT TOWARD GRADE · WIN FOR EMBERS + RARE RELIC</div>` : ''}
+      <div class="track">${track}</div>
+      <div class="hp-row">
+        <div class="hp-bar"><div class="hp-fill" style="width:${afterPct.toFixed(1)}%"></div>${trail}<div class="hp-prev" style="left:${afterPct.toFixed(1)}%;width:${(hpPct - afterPct).toFixed(1)}%"></div>
+          <div class="hp-text"><span>HP ${boss.hp}/${boss.maxHp}${prev > 0 ? ` → ${boss.hp - prev}` : ''}</span>${ev.valid && ev.isLethal ? `<span class="lethal">LETHAL −${ev.finalDamage}</span>` : prev > 0 ? `<span>−${ev.finalDamage}</span>` : ''}</div>
+        </div>
+        <div class="shield ${shCls}">${shTxt}</div>
       </div>
-
-      <div class="hp-bar-wrap">
-        <div class="hp-bar-track">
-          <div class="hp-fill-remain" style="width:${remainAfterPct.toFixed(2)}%"></div>
-          <div class="hp-fill-preview" style="width:${previewPct.toFixed(2)}%"></div>
-          <div class="hp-overlay-text">
-            <span>HP ${boss.hp} / ${boss.maxHp}${previewDmg > 0 ? ` → ${boss.hp - previewDmg}` : ''}</span>
-            ${
-              evalResult.valid && evalResult.isLethal
-                ? `<span class="lethal-stamp">☠ LETHAL! (-${evalResult.finalDamage})</span>`
-                : previewDmg > 0
-                  ? `<span>-${evalResult.finalDamage} DMG</span>`
-                  : ''
-            }
-          </div>
-        </div>
-        <div class="shield-badge ${shieldCls}">${shieldText}</div>
-      </div>
-
-      <div class="rule-cards-row">
-        <div class="intel-card ${evalResult.pierced ? 'countered' : ''}">
-          <div class="intel-title">
-            <span>ACTIVE: ${escapeHtml(rules.activeRuleBadge)}</span>
-            ${evalResult.pierced ? '<span style="color:var(--accent-emerald)">✓ COUNTERED</span>' : ''}
-          </div>
-          <div class="intel-body">${escapeHtml(rules.activeRuleDetail)}</div>
-        </div>
-        <div class="intel-card ${rules.nextTurnSeverity}">
-          <div class="intel-title">
-            <span>⚠ ${escapeHtml(rules.nextTurnTitle)}</span>
-          </div>
-          <div class="intel-body">${escapeHtml(rules.nextTurnBody)}</div>
-        </div>
-      </div>
-    </section>
-  `;
-}
-
-function renderRelicAndLogPanel(state, evalResult) {
-  const activeAddMap = new Map(evalResult.additives.map((a) => [a.id, a]));
-  const activeMultMap = new Map(evalResult.multipliers.map((m) => [m.id, m]));
-  const suppressedMultMap = new Map(evalResult.suppressedMultipliers.map((m) => [m.id, m]));
-
-  const slotsHtml = [0, 1, 2]
-    .map((idx) => {
-      const relic = state.relics[idx];
-      if (!relic) {
-        return `<div class="relic-row empty">+ RELIC SLOT ${idx + 1} · DEFEAT BOSS TO DRAFT</div>`;
-      }
-      const addHit = activeAddMap.get(relic.id);
-      const multHit = activeMultMap.get(relic.id);
-      const hexedHit = suppressedMultMap.get(relic.id);
-      const isLit = Boolean(addHit || multHit);
-      const cls = hexedHit ? 'hexed' : isLit ? 'lit' : '';
-      const pillText = addHit
-        ? `+${addHit.amount}`
-        : multHit
-          ? `×${multHit.factor}`
-          : hexedHit
-            ? `×${hexedHit.factor} HEX`
-            : relic.badge;
-
-      return `
-        <div class="relic-row ${cls}">
-          <div class="relic-row-icon">${RELIC_ICONS[relic.icon] ?? ''}</div>
-          <div>
-            <div class="relic-row-name">${escapeHtml(relic.name)}</div>
-            <div class="relic-row-rule">${escapeHtml(relic.ruleShort)}</div>
-          </div>
-          <span class="relic-row-pill">${escapeHtml(pillText)}</span>
-        </div>
-      `;
-    })
-    .join('');
-
-  const logHtml =
-    state.forgeLog.length === 0
-      ? `<div class="log-item" style="color:var(--text-ash)"><span>No spells cast in this act yet</span><span>-</span></div>`
-      : state.forgeLog
-          .slice(0, 2)
-          .map((item) => {
-            const tag = item.pierced
-              ? '[PIERCE]'
-              : item.hexSuppressed
-                ? '[HEXED]'
-                : item.shieldBlocked > 0
-                  ? `(${item.shieldBlocked} SHD)`
-                  : '';
-            return `<div class="log-item">
-              <span>T${item.turn} "${escapeHtml(item.word)}" (${item.length}) ${tag}</span>
-              <strong style="color:var(--accent-amber)">${item.damage} DMG (${item.hpBefore}→${item.hpAfter})</strong>
-            </div>`;
-          })
-          .join('');
-
-  return `
-    <aside class="side-panel" aria-label="Equipped relics and combat log">
-      <div>
-        <div class="section-label">
-          <span>EQUIPPED RELICS (${state.relics.length}/3)</span>
-          <span>STACK +ADD THEN ×MULT</span>
-        </div>
-        <div class="relic-list">${slotsHtml}</div>
-      </div>
-      <div class="forge-log">
-        <div class="section-label"><span>FORGE LOG (RECENT CASTS)</span><span>CAUSAL HISTORY</span></div>
-        ${logHtml}
-      </div>
-    </aside>
-  `;
-}
-
-function renderAnvilPanel(state, evalResult) {
-  const { analysis, turnRules } = evalResult;
-  const tiles = state.anvilRackIndices.map((idx) => state.hand[idx]).filter(Boolean);
-
-  const tilesHtml =
-    tiles.length === 0
-      ? `<div class="anvil-empty-prompt">${
-          state.reforgeMode
-            ? `REFORGE MODE: PICK 1-${state.reforgeSwapLimit} RACK TILES TO SWAP`
-            : 'CLICK RACK TILES OR TYPE A-Z TO FORGE A WORD'
-        }</div>`
-      : tiles
-          .map((tile, pos) => {
-            const pts = tile.rusted ? 1 : tile.basePoints;
-            const tierCls = tile.rusted ? 'rusted' : tile.hexed ? 'hexed' : `tier-${tile.tier}`;
-            const inPrefix =
-              analysis.prefixMatch && pos >= analysis.prefixMatch.start && pos < analysis.prefixMatch.end;
-            const inSuffix =
-              analysis.suffixMatch && pos >= analysis.suffixMatch.start && pos < analysis.suffixMatch.end;
-            const affixLabel = inPrefix
-              ? analysis.prefixMatch.affix
-              : inSuffix
-                ? analysis.suffixMatch.affix
-                : null;
-            return `
-              <button type="button" class="tile-btn anvil-tile ${tierCls}" data-action="unforge-pos" data-pos="${pos}" title="Click to return to rack">
-                ${tile.tier === 3 && !tile.rusted && !tile.hexed ? '<span class="tile-top-left">✦</span>' : ''}
-                ${tile.hexed ? '<span class="tile-state-pill hex">HEX</span>' : ''}
-                ${tile.rusted ? '<span class="tile-state-pill rust">RUST</span>' : ''}
-                <span class="tile-letter">${tile.letter}</span>
-                <span class="tile-pts">${pts}</span>
-                ${affixLabel ? `<span class="tile-affix-mark">${affixLabel}</span>` : ''}
-              </button>
-            `;
-          })
-          .join('');
-
-  let statusCls = '';
-  let statusText = 'EMPTY ANVIL';
-  if (state.feedback && !tiles.length) {
-    statusCls = state.feedback.kind;
-    statusText = state.feedback.text;
-  } else if (evalResult.valid) {
-    statusCls = 'valid';
-    statusText = evalResult.isLethal ? '☠ LETHAL SPELL' : '✓ VALID SPELL';
-  } else if (tiles.length > 0) {
-    statusCls = evalResult.reasonCode === 'LOCKED_TILE' ? 'frost' : 'error';
-    statusText = evalResult.reasonCode === 'NOT_IN_LEXICON' ? '✕ NOT IN DICTIONARY' : 'NEED 3+ LETTERS';
-  }
-
-  let formulaHtml = '';
-  if (state.feedback && (!tiles.length || state.feedback.kind === 'frost' || state.confirmZeroCast)) {
-    const stripCls = state.feedback.kind === 'frost' ? 'frost' : state.feedback.kind === 'error' ? 'invalid' : '';
-    formulaHtml = `<div class="formula-strip ${stripCls}">${escapeHtml(state.feedback.text)}</div>`;
-  } else if (!evalResult.valid) {
-    const stripCls =
-      evalResult.reasonCode === 'NOT_IN_LEXICON'
-        ? 'invalid'
-        : evalResult.reasonCode === 'LOCKED_TILE'
-          ? 'frost'
-          : '';
-    formulaHtml = `<div class="formula-strip ${stripCls}">${escapeHtml(evalResult.reasonText)}</div>`;
-  } else {
-    const parts = [`<span class="f-chip">LETTERS ${evalResult.base}</span>`];
-    for (const add of evalResult.additives) {
-      parts.push(`<span class="f-chip add">+ ${escapeHtml(add.name.toUpperCase())} +${add.amount}</span>`);
-    }
-    for (const mult of evalResult.multipliers) {
-      parts.push(`<span class="f-chip mult">→ ${escapeHtml(mult.name.toUpperCase())} ×${mult.factor}</span>`);
-    }
-    for (const sup of evalResult.suppressedMultipliers) {
-      parts.push(`<span class="f-chip hexed">→ ${escapeHtml(sup.name.toUpperCase())} <s>×${sup.factor}</s> HEXED</span>`);
-    }
-    if (evalResult.bossRuleNote) {
-      parts.push(`<span class="f-chip hexed">${escapeHtml(evalResult.bossRuleNote)}</span>`);
-    }
-    if (evalResult.pierced) {
-      parts.push(`<span class="f-chip pierce">⚡ PIERCE (${evalResult.shield} SHIELD IGNORED)</span>`);
-    } else if (evalResult.effectiveShield > 0) {
-      parts.push(`<span class="f-chip">− ${evalResult.effectiveShield} SHIELD</span>`);
-    }
-    parts.push(`<span class="f-chip total">= ${evalResult.finalDamage} DMG${evalResult.isLethal ? ' [☠ LETHAL]' : ''}</span>`);
-    formulaHtml = `<div class="formula-strip">${parts.join('')}</div>`;
-  }
-
-  const leftTag =
-    tiles.length === 0
-      ? `MIN 3 LETTERS · ${turnRules.pierceMinLen > 0 ? `${turnRules.pierceMinLen}+ PIERCE` : 'DIRECT STRIKE'}`
-      : `${tiles.length} LETTERS${evalResult.pierced ? ' · ⚡ PIERCE READY' : ''}`;
-
-  return `
-    <section class="anvil-panel" aria-label="Spell Anvil and Live Formula">
-      <div class="anvil-stage">
-        <div class="anvil-meta-left">
-          <span>SPELL ANVIL</span>
-          <span style="color:var(--accent-amber)">${leftTag}</span>
-        </div>
-        <div class="anvil-tiles">${tilesHtml}</div>
-        <div class="status-pill ${statusCls}">${escapeHtml(statusText)}</div>
-      </div>
-      ${formulaHtml}
-    </section>
-  `;
-}
-
-function renderRackPanel(state, evalResult) {
-  const usedSet = new Set(state.anvilRackIndices);
-  const hazardPreview = predictKeptHazardTargets(state);
-
-  const keptLetters = [];
-  for (let i = 0; i < state.hand.length; i++) {
-    const t = state.hand[i];
-    if (t && !usedSet.has(i)) {
-      keptLetters.push(`${t.letter}(${t.rusted ? 1 : t.basePoints})`);
-    }
-  }
-
-  const tilesHtml = state.hand
-    .map((tile, idx) => {
-      if (!tile) return '<div class="tile-btn ghost">-</div>';
-      const inAnvil = usedSet.has(idx);
-      if (inAnvil) {
-        return `
-          <button type="button" class="tile-btn ghost" data-action="forge-rack" data-index="${idx}" title="Click to remove from Anvil">
-            <span class="tile-top-left">USE</span>
-            <span class="tile-letter">${tile.letter}</span>
-            <span class="tile-pts">${tile.rusted ? 1 : tile.basePoints}</span>
-          </button>
-        `;
-      }
-
-      const pts = tile.rusted ? 1 : tile.basePoints;
-      const tierCls = tile.locked
-        ? 'locked'
-        : tile.rusted
-          ? 'rusted'
-          : tile.hexed
-            ? 'hexed'
-            : `tier-${tile.tier}`;
-      const pickCls = state.reforgeSelected.includes(idx) ? 'reforge-pick' : '';
-      const predKind = hazardPreview.get(idx);
-
-      return `
-        <button type="button" class="tile-btn ${tierCls} ${pickCls}" data-action="forge-rack" data-index="${idx}">
-          <span class="tile-top-left">${idx + 1}${tile.tier === 3 && !tile.locked && !tile.rusted && !tile.hexed ? ' ✦' : tile.tier === 2 && !tile.locked ? ' ◆' : ''}</span>
-          ${tile.locked ? '<span class="tile-state-pill lock">LOCK</span>' : tile.hexed ? '<span class="tile-state-pill hex">HEX</span>' : tile.rusted ? '<span class="tile-state-pill rust">RUST</span>' : ''}
-          <span class="tile-letter">${tile.letter}</span>
-          <span class="tile-pts">${pts}</span>
-          ${predKind ? `<span class="tile-hazard-predict ${predKind}">WILL ${predKind}</span>` : ''}
-        </button>
-      `;
-    })
-    .join('');
-
-  const canCast = !state.reforgeMode && evalResult.valid;
-  const ctaLabel = state.reforgeMode
-    ? `[ENTER] CONFIRM REFORGE (${state.reforgeSelected.length}/${state.reforgeSwapLimit})`
-    : evalResult.valid
-      ? evalResult.isLethal
-        ? `[ENTER] ☠ LETHAL STRIKE · ${evalResult.finalDamage} DMG`
-        : `[ENTER] CAST SPELL · ${evalResult.finalDamage} DMG`
-      : '[ENTER] CAST SPELL';
-
-  return `
-    <section class="rack-panel" aria-label="9-Tile Forge Hand">
-      <div class="rack-header">
-        <span>FORGE HAND (9 TILES · UNUSED TILES CARRY OVER TO NEXT TURN)</span>
-        <span class="held-summary">HELD NEXT TURN: ${keptLetters.length ? keptLetters.join(' · ') : 'NONE (FULL REDRAW)'}</span>
-        <span>BAG: ${state.bag.length}</span>
-      </div>
-
-      <div class="rack-grid">${tilesHtml}</div>
-
-      <div class="rack-actions">
-        <div class="rack-actions-left">
-          <button type="button" class="cta-secondary" data-action="shuffle">[SPACE] SHUFFLE</button>
-          <button type="button" class="cta-secondary" data-action="clear">[ESC] CLEAR</button>
-          <button type="button" class="cta-secondary ${state.reforgeMode ? 'active-mode' : ''}" data-action="toggle-reforge" ${state.reforgesLeft <= 0 && !state.reforgeMode ? 'disabled' : ''}>
-            [TAB] REFORGE (${state.reforgesLeft}/${state.reforgesMax})
-          </button>
-          ${
-            state.reforgesLeft === 0 || !hasAnyPlayableWord(state)
-              ? '<button type="button" class="cta-secondary" data-action="scrap-turn" title="Discard tiles and advance turn">[0] SCRAP TURN (0 DMG)</button>'
-              : ''
-          }
-        </div>
-        <button
-          type="button"
-          class="cta-primary ${canCast && evalResult.isLethal ? 'lethal' : !canCast && !state.reforgeMode ? 'disabled' : ''}"
-          data-action="${state.reforgeMode ? 'confirm-reforge' : 'cast-word'}"
-          ${state.reforgeMode && state.reforgeSelected.length === 0 ? 'disabled' : ''}
-        >${escapeHtml(ctaLabel)}</button>
-      </div>
-    </section>
-  `;
-}
-
-function renderBattleScreen(state) {
-  const evalResult = evaluateCurrentAnvil(state);
-  return `
-    <main class="battle-screen">
-      <div class="top-arena-row">
-        ${renderBossPanel(state, evalResult)}
-        ${renderRelicAndLogPanel(state, evalResult)}
-      </div>
-      ${renderAnvilPanel(state, evalResult)}
-      ${renderRackPanel(state, evalResult)}
-    </main>
-  `;
-}
-
-function renderSummaryScreen(state) {
-  const isVictory = state.outcome === 'victory';
-  const heading = isVictory ? 'VICTORY — FORGE MASTERED' : `DEFEATED BY ${state.boss.name}`;
-  const grade = state.stats.grade ?? (isVictory ? 'B' : 'F');
-
-  return `
-    <main class="summary-screen">
-      <div class="summary-hero">
-        <div>
-          <h1 class="summary-heading ${isVictory ? 'victory' : 'defeat'}">${escapeHtml(heading)}</h1>
-          <div class="boss-sub">SEED #${escapeHtml(state.seed)} · GRADE THRESHOLDS: S ≤ 11 TURNS · A ≤ 13 · B ≤ 15 · C 16</div>
-        </div>
-        <div class="grade-seal" title="Run Grade">${grade}</div>
-      </div>
-
-      <section class="metric-grid">
-        <div class="metric-card">
-          <div class="metric-label">BEST SPELL</div>
-          <div class="metric-value">"${escapeHtml(state.stats.bestWord)}" (${state.stats.bestDamage})</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">TURNS USED</div>
-          <div class="metric-value">${state.stats.totalTurnsUsed} / 16</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">WORDS FORGED</div>
-          <div class="metric-value">${state.stats.totalWordsCast}</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">PEAK MULTIPLIER</div>
-          <div class="metric-value">×${state.stats.bestMultiplier}</div>
-        </div>
-      </section>
-
-      <section class="summary-columns">
-        <div class="ledger-box">
-          <div class="section-label"><span>BOSS GAUNTLET LEDGER</span><span>FINISHING SPELL</span></div>
-          ${state.bossRecords
-            .map(
-              (rec) => `
-              <div class="ledger-row">
-                <span>${rec.status === 'DEFEATED' ? '✓' : '✕'} ${rec.roman}. ${escapeHtml(rec.name)} (${rec.turnsUsed}/${rec.maxTurns}T)</span>
-                <strong style="color:${rec.status === 'DEFEATED' ? 'var(--accent-emerald)' : 'var(--accent-crimson)'}">"${escapeHtml(rec.killingWord)}" · ${rec.killingDamage} DMG</strong>
-              </div>
-            `,
-            )
-            .join('')}
-        </div>
-
-        <div class="ledger-box">
-          <div class="section-label"><span>FINAL RELIC BUILD</span><span>TOTAL IMPACT</span></div>
-          ${state.relics
-            .map((relic) => {
-              const triggers = state.stats.relicTriggers[relic.id] ?? 0;
-              const bonus = state.stats.relicDamageBonus[relic.id] ?? 0;
-              return `
-                <div class="ledger-row">
-                  <span>${escapeHtml(relic.name)} [${escapeHtml(relic.badge)}]</span>
-                  <strong style="color:var(--accent-amber)">${
-                    relic.kind === 'util' ? `${relic.ruleShort}` : `${triggers}× · +${bonus} DMG`
-                  }</strong>
-                </div>
-              `;
-            })
-            .join('')}
-        </div>
-      </section>
-
-      <div class="summary-actions">
-        <button type="button" class="cta-secondary" data-action="go-title">[T] TITLE &amp; RULES</button>
-        <div style="display:flex;gap:10px;">
-          <button type="button" class="cta-secondary" data-action="replay-seed">[R] REPLAY SEED #${escapeHtml(state.seed)}</button>
-          <button type="button" class="cta-primary" data-action="new-run">[ENTER] NEW RUN</button>
-        </div>
-      </div>
-    </main>
-  `;
-}
-
-function renderRulesModal(showRules) {
-  if (!showRules) return '';
-  return `
-    <div class="modal-backdrop" data-action="close-rules">
-      <div class="modal-card" role="dialog" aria-modal="true" aria-label="SPELLSMITH Codex">
-        <div class="modal-head">
-          <strong style="font-family:var(--font-display);font-size:18px;letter-spacing:0.08em;color:var(--accent-amber)">SPELLSMITH CODEX &amp; RELIC GUIDE</strong>
-          <button type="button" class="icon-btn" data-action="close-rules">[ESC] CLOSE</button>
-        </div>
-        <div class="modal-grid">
-          <div class="modal-block">
-            <h4>CORE FORMULA &amp; PIERCE</h4>
-            <div>Final DMG = (Letter Sum + Σ +ADD Relics) × Π ×MULT Relics − Shield.<br>
-            Boss shields reset every turn. Forging <strong>5+ letters</strong> (6+ on Censor T5) triggers <strong>PIERCE</strong> and ignores all Shield.</div>
-          </div>
-          <div class="modal-block">
-            <h4>TILE STATES &amp; ANTI-BRICK</h4>
-            <div>Every refill aims for <strong>3–5 vowels (A E I O U)</strong> and always keeps 2+ unlocked against next turn's lock (extra vowels only when a LOCK forces it). No word possible? <strong>[0] SCRAP</strong> redraws for 0 DMG. <strong>RUST</strong> sets tile value to 1; <strong>HEX</strong> disables all ×MULT when forged.</div>
-          </div>
-          <div class="modal-block">
-            <h4>AFFIX MATCHING (TRANSPARENT)</h4>
-            <div>Prefixes (<strong>RE-, UN-, EX-</strong>) &amp; Suffixes (<strong>-ED, -ER, -ING</strong>) match spelling when 2+ stem letters remain. <strong>Grammarian's Glass</strong> checks real root forms.</div>
-          </div>
-          <div class="modal-block">
-            <h4>KEY RELICS IN POOL (14 TOTAL)</h4>
-            <div>${Object.values(RELIC_CATALOG)
-              .slice(0, 8)
-              .map((r) => `<strong>${escapeHtml(r.name)}</strong> (${escapeHtml(r.badge)})`)
-              .join(' · ')}…</div>
-          </div>
-        </div>
+      <div class="intel-row">
+        <div class="intel ${ev.pierced ? 'countered' : ''}"><b>ACTIVE · ${esc(rules.activeRuleBadge)}${ev.pierced ? ' <em class="c-pierce">✓ COUNTERED</em>' : ''}</b><p>${esc(rules.activeRuleDetail)}</p></div>
+        <div class="intel ${rules.nextTurnSeverity ?? ''}"><b>⚠ ${esc(rules.nextTurnTitle)}</b><p>${esc(rules.nextTurnBody)}</p></div>
       </div>
     </div>
-  `;
+  </section>`;
 }
 
-/** Render the active screen into #app. */
-export function renderGame(rootEl, state, uiFlags, audio) {
-  let bodyHtml = '';
-  if (state.phase === 'title') bodyHtml = renderTitleScreen(state);
-  else if (state.phase === 'draft') bodyHtml = renderDraftScreen(state);
-  else if (state.phase === 'battle') bodyHtml = renderBattleScreen(state);
-  else bodyHtml = renderSummaryScreen(state);
+function renderSide(state, ev) {
+  const add = new Map(ev.additives.map((a) => [a.id, a]));
+  const mult = new Map(ev.multipliers.map((m) => [m.id, m]));
+  const sup = new Map(ev.suppressedMultipliers.map((m) => [m.id, m]));
+  const max = state.maxRelicSlots ?? 3;
+  const rows = Array.from({ length: max }, (_, i) => {
+    const r = state.relics[i];
+    if (!r) return `<div class="relic-row empty">+ EMPTY SLOT ${i + 1}</div>`;
+    const a = add.get(r.id);
+    const m = mult.get(r.id);
+    const h = sup.get(r.id);
+    const pill = a ? `+${a.amount}` : m ? `×${m.factor}` : h ? `×${h.factor} HEX` : r.badge;
+    return `<div class="relic-row r-${r.rarity ?? 'common'} ${h ? 'hexed' : a || m ? 'lit' : ''}" data-relic-id="${esc(r.id)}" title="${esc(r.ruleShort)}">${pxIcon(r.icon, 20)}<div class="rr-txt"><b>${esc(r.name)}</b><span>${esc(r.ruleShort)}</span></div><span class="rr-pill">${esc(pill)}</span></div>`;
+  }).join('');
+  const log = state.forgeLog.length
+    ? state.forgeLog.slice(0, 2).map((it) => {
+        const tag = it.pierced ? '<em class="c-pierce">PIERCE</em>' : it.hexSuppressed ? '<em class="c-hex">HEXED</em>' : it.shieldBlocked > 0 ? `(${it.shieldBlocked} SHD)` : '';
+        return `<div class="log-item"><span>T${it.turn} "${esc(it.word)}" ${tag}</span><b>${it.damage} DMG · ${it.hpBefore}→${it.hpAfter}</b></div>`;
+      }).join('')
+    : '<div class="log-item dim"><span>No spells cast in this fight yet</span></div>';
+  return `<aside class="panel side" aria-label="Relics and forge log">
+    <div class="sec"><span>RELICS ${state.relics.length}/${max}</span><span>+ADD THEN ×MULT</span></div>
+    <div class="relic-list n${max}">${rows}</div>
+    <div class="sec"><span>FORGE LOG</span></div>
+    ${log}
+  </aside>`;
+}
 
-  rootEl.innerHTML = `
-    ${renderHeader(state, audio)}
-    ${bodyHtml}
-    ${renderFooter(state.phase)}
-    ${renderRulesModal(uiFlags.showRules)}
-  `;
+function tileHtml(tile, { cls = '', attrs = '', idx = null, pred = null, affix = null, scale = 6, pop = false } = {}) {
+  const st = tile.locked ? 'lock' : tile.rusted ? 'rust' : tile.hexed ? 'hex' : '';
+  const held = (tile.turnsHeld ?? 0) >= 1 && !st;
+  const gild = (tile.bonusPoints ?? 0) > 0;
+  return `<button type="button" class="tile t${tile.tier} ${st} ${held ? 'held' : ''} ${pop ? 'pop' : ''} ${cls}" ${attrs}>
+    ${idx !== null ? `<span class="t-idx">${idx}</span>` : ''}
+    ${st ? `<span class="t-state">${st.toUpperCase()}</span>` : held ? '<i class="t-flame" title="Tempered"></i>' : ''}
+    ${pxText(tile.letter, scale, 't-let')}
+    <span class="t-pts ${gild ? 'gild' : ''}">${tilePts(tile)}</span>
+    ${pred ? `<span class="t-pred p-${String(pred).toLowerCase()}">WILL ${pred.toUpperCase()}</span>` : ''}
+    ${affix ? `<span class="t-affix">${esc(affix)}</span>` : ''}
+  </button>`;
+}
+
+function renderAnvil(state, ev) {
+  const { analysis, turnRules } = ev;
+  const tiles = state.anvilRackIndices.map((i) => state.hand[i]).filter(Boolean);
+  const grew = tiles.length > mem.anvilLen;
+  mem.anvilLen = tiles.length;
+  const tilesHtml = tiles.length
+    ? tiles.map((t, pos) => {
+        const inP = analysis.prefixMatch && pos >= analysis.prefixMatch.start && pos < analysis.prefixMatch.end;
+        const inS = analysis.suffixMatch && pos >= analysis.suffixMatch.start && pos < analysis.suffixMatch.end;
+        return tileHtml(t, { attrs: `data-action="unforge-pos" data-pos="${pos}" title="Return to rack"`, affix: inP ? analysis.prefixMatch.affix : inS ? analysis.suffixMatch.affix : null, scale: 4, pop: grew && pos === tiles.length - 1, cls: 'sm' });
+      }).join('')
+    : `<div class="anvil-empty">${state.reforgeMode ? `REFORGE: PICK 1–${state.reforgeSwapLimit} RACK TILES TO SWAP` : 'CLICK RACK TILES OR TYPE A–Z TO FORGE A WORD'}</div>`;
+
+  let stCls = '';
+  let stTxt = 'EMPTY ANVIL';
+  if (state.feedback && !tiles.length) [stCls, stTxt] = [state.feedback.kind, state.feedback.text];
+  else if (ev.valid) [stCls, stTxt] = ['valid', ev.isLethal ? '☠ LETHAL SPELL' : '✓ VALID SPELL'];
+  else if (tiles.length) [stCls, stTxt] = [ev.reasonCode === 'LOCKED_TILE' ? 'frost' : 'error', ev.reasonCode === 'NOT_IN_LEXICON' ? '✕ NOT IN DICTIONARY' : ev.reasonCode === 'LOCKED_TILE' ? 'LOCKED TILE' : 'NEED 3+ LETTERS'];
+
+  let strip;
+  if (state.feedback && (!tiles.length || state.feedback.kind === 'frost' || state.confirmZeroCast)) {
+    strip = `<div class="formula ${state.feedback.kind === 'frost' ? 'frost' : state.feedback.kind === 'error' ? 'invalid' : ''}">${esc(state.feedback.text)}</div>`;
+  } else if (!ev.valid) {
+    strip = `<div class="formula ${ev.reasonCode === 'NOT_IN_LEXICON' ? 'invalid' : ev.reasonCode === 'LOCKED_TILE' ? 'frost' : ''}">${esc(ev.reasonText)}</div>`;
+  } else {
+    const p = [`<span class="f base">LETTERS ${ev.base}</span>`];
+    for (const a of ev.additives) p.push(`<span class="f add">+${a.amount} ${esc(a.name)}</span>`);
+    for (const m of ev.multipliers) p.push(`<span class="f mult">×${m.factor} ${esc(m.name)}</span>`);
+    for (const s of ev.suppressedMultipliers) p.push(`<span class="f hexed"><s>×${s.factor}</s> ${esc(s.name)} HEXED</span>`);
+    for (const w of ev.warnings ?? []) p.push(`<span class="f warn">${esc(typeof w === 'string' ? w : w.text ?? w.label ?? '')}</span>`);
+    if (ev.bossRuleNote) p.push(`<span class="f hexed">${esc(ev.bossRuleNote)}</span>`);
+    if (ev.pierced) p.push(`<span class="f pierce">⚡ PIERCE −0 SHIELD</span>`);
+    else if (ev.effectiveShield > 0) p.push(`<span class="f">−${ev.effectiveShield} SHIELD</span>`);
+    p.push(`<span class="f total">= ${ev.finalDamage} DMG${ev.isLethal ? ' ☠' : ''}</span>`);
+    strip = `<div class="formula">${p.join('<i class="op"></i>')}</div>`;
+  }
+  const left = tiles.length ? `${tiles.length} LETTERS${ev.pierced ? ' · ⚡ PIERCE' : ''}` : `MIN 3 · ${turnRules.pierceMinLen > 0 ? `${turnRules.pierceMinLen}+ PIERCE` : 'DIRECT STRIKE'}`;
+  return `<section class="panel anvil-panel" aria-label="Spell anvil">
+    <div class="anvil-row">
+      <div class="anvil-meta"><img class="anvil-ico" src="${anvilURL(2)}" alt="" width="48" height="24"><span>SPELL ANVIL</span><b>${left}</b></div>
+      <div class="anvil-tiles">${tilesHtml}</div>
+      <div class="status ${stCls}">${esc(stTxt)}</div>
+    </div>
+    ${strip}
+  </section>`;
+}
+
+function renderRack(state, ev, fresh) {
+  const used = new Set(state.anvilRackIndices);
+  const pred = predictKeptHazardTargets(state);
+  const kept = state.hand.filter((t, i) => t && !used.has(i)).map((t) => `${t.letter}${tilePts(t)}`);
+  const tiles = state.hand.map((t, i) => {
+    if (!t) return '<div class="tile ghost"></div>';
+    const k = pred?.get?.(i);
+    if (used.has(i)) return tileHtml(t, { cls: 'ghost', attrs: `data-action="forge-rack" data-index="${i}" title="In anvil — click to return"`, idx: i + 1 });
+    return tileHtml(t, { cls: `${state.reforgeSelected.includes(i) ? 'pick' : ''} ${fresh && t.justDrawn ? 'drawn' : ''}`, attrs: `data-action="forge-rack" data-index="${i}" style="--d:${i * 25}ms"`, idx: i + 1, pred: k });
+  }).join('');
+  const canCast = !state.reforgeMode && ev.valid;
+  const cta = state.reforgeMode
+    ? `[ENTER] CONFIRM REFORGE (${state.reforgeSelected.length}/${state.reforgeSwapLimit})`
+    : ev.valid ? `[ENTER] ${ev.isLethal ? '☠ LETHAL STRIKE' : 'CAST'} · ${ev.finalDamage} DMG` : '[ENTER] CAST SPELL';
+  const scrap = state.reforgesLeft === 0 || !hasAnyPlayableWord(state);
+  return `<section class="panel rack-panel" aria-label="Forge hand">
+    <div class="sec"><span>FORGE HAND · UNUSED TILES CARRY OVER</span><span class="held-sum">HELD NEXT TURN: ${kept.length ? kept.join(' · ') : 'NONE (FULL REDRAW)'}</span><span>BAG ${state.bag.length}</span></div>
+    <div class="rack">${tiles}</div>
+    <div class="rack-actions">
+      <button type="button" class="btn" data-action="shuffle">[SPACE] SHUFFLE</button>
+      <button type="button" class="btn" data-action="clear">[ESC] CLEAR</button>
+      <button type="button" class="btn reforge ${state.reforgeMode ? 'on' : ''}" data-action="toggle-reforge" ${state.reforgesLeft <= 0 && !state.reforgeMode ? 'disabled' : ''}>[TAB] REFORGE ${state.reforgesLeft}/${state.reforgesMax}</button>
+      ${scrap ? '<button type="button" class="btn warn" data-action="scrap-turn" title="Discard tiles, advance turn">[0] SCRAP TURN</button>' : ''}
+      <button type="button" class="btn cta ${canCast && ev.isLethal ? 'lethal' : !canCast && !state.reforgeMode ? 'off' : ''}" data-action="${state.reforgeMode ? 'confirm-reforge' : 'cast-word'}" ${state.reforgeMode && !state.reforgeSelected.length ? 'disabled' : ''}>${esc(cta)}</button>
+    </div>
+  </section>`;
+}
+
+function renderBattle(state) {
+  const ev = evaluateCurrentAnvil(state);
+  const turnKey = `${state.actIndex}|${state.boss.id}|${state.boss.isElite ? 1 : 0}|${state.turn}`;
+  const fresh = turnKey !== mem.turnKey;
+  mem.turnKey = turnKey;
+  if (fresh) mem.anvilLen = 0;
+  return `<main class="screen battle ${state.reforgeMode ? 'reforging' : ''}">
+    <div class="top-row">${renderArena(state, ev)}${renderSide(state, ev)}</div>
+    ${renderAnvil(state, ev)}
+    ${renderRack(state, ev, fresh)}
+    ${renderTutorial(tutorialStep(state, ev))}
+  </main>`;
+}
+
+// ---------------- Summary ----------------
+function gradeInfo(state) {
+  const total = BOSS_GAUNTLET.reduce((n, b) => n + b.turns, 0);
+  const th = state.gradeThresholds ?? (BOSS_GAUNTLET.length >= 5 ? { S: 17, A: 21, B: 25 } : { S: 11, A: 13, B: 15 });
+  return { total, text: `S ≤ ${th.S} · A ≤ ${th.A} · B ≤ ${th.B} · C ≤ ${total}` };
+}
+
+function renderSummary(state) {
+  const win = state.outcome === 'victory';
+  const grade = state.stats.grade ?? (win ? 'B' : 'F');
+  const key = `${state.seed}|${state.ascension}|${state.stats.totalTurnsUsed}|${state.bossRecords.length}|${state.outcome}`;
+  if (!state.summaryRecord && mem.summaryKey !== key) {
+    mem.summaryKey = key;
+    mem.summaryRec = recordCompletedRun(state);
+  }
+  const rec = state.summaryRecord ?? (mem.summaryKey === key ? mem.summaryRec : null) ?? {};
+  const g = gradeInfo(state);
+  const newRec = (on, label) => (on ? `<span class="new-rec">★ NEW ${label}</span>` : '');
+  const ledger = state.bossRecords.map((r) => `<div class="ledger-row"><img class="mini-w" alt="" src="${spriteURL(r.spriteId ?? (r.isElite ? 'elite' : BOSS_GAUNTLET.find((b) => b.name === r.name)?.id), r.paletteVariant)}"><span>${r.status === 'DEFEATED' ? '<em class="c-pierce">✓</em>' : '<em class="c-hp">✕</em>'} ${r.roman ?? ''}. ${esc(r.name)}${r.isElite ? ' <em class="c-gold">ELITE</em>' : ''} <i class="dim">${r.turnsUsed}/${r.maxTurns}T</i></span><b>"${esc(r.killingWord)}" · ${r.killingDamage}</b></div>`).join('');
+  const build = state.relics.map((r) => {
+    const n = state.stats.relicTriggers?.[r.id] ?? 0;
+    const b = state.stats.relicDamageBonus?.[r.id] ?? 0;
+    return `<div class="ledger-row">${pxIcon(r.icon, 20)}<span>${esc(r.name)}</span><b>${r.kind === 'util' ? esc(r.badge) : `${n}× · +${b} DMG`}</b></div>`;
+  }).join('');
+  return `<main class="screen summary">
+    <div class="sum-hero panel ${win ? 'win' : 'loss'}">
+      <div><h1>${pxText(win ? 'VICTORY' : 'DEFEATED', 7)}</h1>
+        <p class="boss-sub">${win ? 'THE FORGE IS MASTERED' : `FELLED BY ${esc(state.boss?.name ?? 'THE WARDEN')}`} · SEED #${esc(state.seed)} · A${state.ascension ?? 0} · ${state.embers ?? 0} EMBERS LEFT</p>
+        <p class="dim">GRADE: ${g.text} (warden turns; elites excluded)</p>
+        <div class="recs">${newRec(rec.isNewBestGrade, 'BEST GRADE')}${newRec(rec.isNewBestTurns, 'FASTEST RUN')}${newRec(rec.isNewBestWord, 'BEST SPELL')}</div>
+      </div>
+      <div class="seal g-${grade}" title="Run grade">${pxText(grade, 10)}${rec.isNewBestGrade ? '<span class="seal-new">NEW RECORD</span>' : ''}</div>
+    </div>
+    <section class="metrics">
+      <div class="panel metric"><span>BEST SPELL</span><b>"${esc(state.stats.bestWord)}" ${state.stats.bestDamage}</b></div>
+      <div class="panel metric"><span>WARDEN TURNS</span><b>${state.stats.totalTurnsUsed} / ${g.total}</b></div>
+      <div class="panel metric"><span>WORDS FORGED</span><b>${state.stats.totalWordsCast}</b></div>
+      <div class="panel metric"><span>PEAK MULT</span><b>×${state.stats.bestMultiplier}</b></div>
+    </section>
+    <section class="cols2">
+      <div class="panel ledger"><div class="sec"><span>GAUNTLET LEDGER</span><span>FINISHING SPELL</span></div>${ledger || '<div class="dim">—</div>'}</div>
+      <div class="panel ledger"><div class="sec"><span>FINAL RELIC BUILD</span><span>IMPACT</span></div>${build || '<div class="dim">—</div>'}</div>
+    </section>
+    <div class="sum-actions">
+      <button type="button" class="btn" data-action="go-title">[T] TITLE</button>
+      <button type="button" class="btn" data-action="replay-seed">[R] REPLAY #${esc(state.seed)}</button>
+      <button type="button" class="btn cta burn" data-action="new-run">[ENTER] NEW RUN</button>
+    </div>
+  </main>`;
+}
+
+// ---------------- Codex ----------------
+function renderRecordsTab() {
+  const rec = loadRecords();
+  if (!rec) return '<p class="dim">Records will appear here after your first completed run.</p>';
+  const g = rec.global ?? {};
+  const top = (g.topSpells ?? g.topDamage ?? []).slice(0, 5);
+  const recent = (g.recentRuns ?? g.recent ?? []).slice(0, 6);
+  return `<div class="modal-grid">
+    <div class="mblock"><h4>GLOBAL LEDGER</h4><p>Highest Ascension cleared: <b>A${g.highestAscension ?? g.highestAscensionCleared ?? '-'}</b><br>Total victories: <b>${g.totalVictories ?? g.wins ?? 0}</b></p></div>
+    <div class="mblock"><h4>TOP SPELLS</h4>${top.length ? top.map((s, i) => `<div class="ledger-row"><span>${i + 1}. "${esc(s.word)}"</span><b>${s.damage} DMG · A${s.ascension ?? 0}</b></div>`).join('') : '<p class="dim">None yet</p>'}</div>
+    <div class="mblock wide"><h4>RECENT RUNS</h4>${recent.length ? recent.map((r) => `<div class="ledger-row"><span>#${esc(r.seed)} · A${r.ascension ?? 0}</span><b>${esc(r.grade ?? '-')} · ${r.turns ?? r.totalTurnsUsed ?? '-'}T</b></div>`).join('') : '<p class="dim">None yet</p>'}</div>
+  </div>`;
+}
+
+function renderCodex(flags) {
+  if (!flags.showRules) return '';
+  const tab = flags.codexTab ?? 'rules';
+  const relics = Object.values(RELIC_CATALOG);
+  const body = tab === 'records'
+    ? renderRecordsTab()
+    : `<div class="modal-grid">
+        <div class="mblock"><h4>CORE FORMULA &amp; PIERCE</h4><p>Final DMG = (Letter Sum + Σ +ADD) × Π ×MULT − Shield. Shields reset each turn. Forging <b>5+ letters</b> (more on some turns) <b class="c-pierce">PIERCES</b> all Shield.</p></div>
+        <div class="mblock"><h4>TILE STATES</h4><p><b class="c-rust">RUST</b> sets a tile to 1 pt · <b class="c-hex">HEX</b> disables ×MULT when forged · <b class="c-lock">LOCK</b> is unusable this turn · <b class="c-ember">TEMPERED</b> tiles were held ≥1 turn. No word? <b>[0] SCRAP</b> redraws for 0 DMG.</p></div>
+        <div class="mblock"><h4>ROUTE &amp; EMBERS</h4><p>Between Wardens pick 1 of 3 paths: <b>Elite</b> (risky, rare relic, not graded), <b>Peddler</b> (buy / sell / gild), <b>Hearth</b> (free boon) or <b>Shrine</b> (gamble). Fast kills &amp; overkill earn Embers.</p></div>
+        <div class="mblock"><h4>RELIC POOL (${relics.length})</h4><p>${relics.slice(0, 12).map((r) => `<b>${esc(r.name)}</b> ${esc(r.badge)}`).join(' · ')}…</p></div>
+      </div>`;
+  return `<div class="modal-back" data-action="close-rules">
+    <div class="modal panel" role="dialog" aria-modal="true" aria-label="Codex">
+      <div class="modal-head">${pxText('CODEX', 3)}
+        <div class="tabs"><button type="button" class="btn sm ${tab === 'rules' ? 'on' : ''}" data-action="codex-tab" data-tab="rules">RULES</button><button type="button" class="btn sm ${tab === 'records' ? 'on' : ''}" data-action="codex-tab" data-tab="records">RECORDS</button></div>
+        <button type="button" class="btn sm" data-action="close-rules">[ESC] CLOSE</button></div>
+      ${body}
+    </div>
+  </div>`;
+}
+
+const SCREENS = { title: renderTitle, draft: renderDraft, battle: renderBattle, map: renderMap, shop: renderShop, rest: renderRest, shrine: renderShrine, summary: renderSummary };
+
+/** Render the active screen into #app and remount persistent pixel canvases. */
+export function renderGame(rootEl, state, flags, audio) {
+  const fk = document.activeElement?.dataset?.fk;
+  const phaseKey = `${state.phase}|${state.actIndex}|${state.routeMap?.crossroadsIndex ?? ''}`;
+  const fresh = phaseKey !== mem.phaseKey;
+  mem.phaseKey = phaseKey;
+  const body = (SCREENS[state.phase] ?? renderSummary)(state, flags);
+  rootEl.innerHTML = `${renderHeader(state, audio)}<div class="main ${fresh ? 'enter' : ''}" data-phase="${state.phase}">${body}</div>${renderFooter(state.phase)}${state.pendingRelicReplace ? renderRelicReplace(state, flags) : ''}${renderCodex(flags)}`;
+  if (state.phase === 'battle') {
+    const b = state.boss;
+    const v = getWardenView();
+    v.set(b.spriteId ?? b.id, b.paletteVariant, `${state.actIndex}|${b.id}|${b.isElite ? 1 : 0}`);
+    v.mount(rootEl.querySelector('.warden-slot'));
+  } else if (state.phase === 'title') {
+    getTitleStage().mount(rootEl.querySelector('.title-slot'));
+  }
+  if (fk) rootEl.querySelector(`[data-fk="${fk}"]`)?.focus();
 }
