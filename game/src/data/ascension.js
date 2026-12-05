@@ -2,7 +2,7 @@ import { getBossIntent } from './bosses.js';
 
 export const ASCENSIONS = [
   { level: 0, title: 'Apprentice', detail: 'Standard rules. Start with 15 Embers.' },
-  { level: 1, title: 'Ironclad', detail: 'Wardens and Elites gain HP. Most encounters gain 15%.' },
+  { level: 1, title: 'Ironclad', detail: 'Wardens and Elites gain HP (about +15% for most encounters).' },
   { level: 2, title: 'Lean Forge', detail: 'Start with 0 Embers. Shop prices rise 20%.' },
   { level: 3, title: 'Heavy Bastion', detail: 'Wardens gain 2 Shield on shielded turns.' },
   { level: 4, title: 'Cursed Crucible', detail: 'A consonant starts Rusted in Acts I–III or Hexed in IV–V.' },
@@ -14,8 +14,8 @@ export function wardenTurnBudget(level) {
 }
 
 // The finale HP curve leaves room for the earlier Wardens to matter at low ascensions.
-const MIRROR_SCRIBE_BASE_HP = [225, 200, 200, 200, 200, 185];
-const LAST_WORD_BASE_HP = [292, 276, 282, 296, 313, 328];
+const MIRROR_SCRIBE_BASE_HP = [225, 200, 200, 200, 200, 190];
+const LAST_WORD_BASE_HP = [null, 272, 280, 296, 313, 315];
 
 export function scaleEncounter(template, level) {
   const shorter = level === 5 && !template.isElite && template.act >= 3;

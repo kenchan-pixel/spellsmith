@@ -1,3 +1,8 @@
+// Usage: node scripts/verify-balance.mjs [count] [seed-prefix] [endpoints|ladder|starters]
+// [--proxy] [--force-boon=bellows|temper|embers OR --starter=<id>]
+// The proxy searches the repo's curated roots and recognized inflections (≤8 letters).
+// It keeps the greedy search and route policy, so it measures vocabulary alone.
+// A forced arm runs after the baseline over the same seeds and reports paired win changes.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as game from '../game/src/core/game-engine.js';
@@ -7,6 +12,7 @@ import { buildRouteMap, buildShop, scopedRng } from '../game/src/core/route-map.
 import { createBattleBag } from '../game/src/core/tile-bag.js';
 import { scaleEncounter } from '../game/src/data/ascension.js';
 import { BOSS_GAUNTLET, getBossTurnRules } from '../game/src/data/bosses.js';
+import { ELITES, eliteAtCrossroads } from '../game/src/data/elites.js';
 import { LETTER_POINTS, VOWELS } from '../game/src/data/letters.js';
 import { RELIC_CATALOG, STARTER_RELIC_IDS } from '../game/src/data/relics.js';
 import { buildLexicon } from '../game/src/lexicon/lexicon.js';
@@ -48,6 +54,7 @@ function verifyContract() {
   for (const word of ['FINDED', 'SPENDED', 'FULLLY', 'CRISISES', 'FORMATED', 'OUTFITED']) assert(!lexicon.words.has(word), word);
   assert([...lexicon.words].every((word) => enable.has(word)));
   assert.deepEqual(lexicon.origins.get('FORGED'), { root: 'FORGE', inflected: true });
+  assert(proxyWords.includes('FORGED') && !proxyWords.includes('ZEUGMA'));
 
   const [iron, censor, , mirror, finale] = BOSS_GAUNTLET;
   const evaluate = (template, turn, word, ids = [], bossMods = {}, tileMods = {}) =>
@@ -69,6 +76,7 @@ function verifyContract() {
   assert.equal(evaluate(scaleEncounter(finale, 5), 5, 'ORE').finalDamage, 9);
   assert.equal(evaluate(finale, 5, 'ORE').warnings[0].kind, 'SILENCE');
   assert.equal(evaluate(iron, 2, 'ORE').finalDamage, 3);
+  assert.equal(evaluate(iron, 2, RELIC_CATALOG.alphabet_sigil.exampleWord, ['alphabet_sigil']).additives[0].amount, 6);
   assert.equal(evaluate(censor, 2, 'RUST', ['obsidian_skull'], {}, { hexed: true }).effectiveMult, 1);
   const seer = evaluate(censor, 2, 'RUST', ['obsidian_skull', 'seer_eye'], {}, { hexed: true });
   assert(seer.pierced && seer.effectiveMult === 2);
@@ -81,6 +89,20 @@ function verifyContract() {
   }
   assert.equal(getBossTurnRules(scaleEncounter(censor, 3), 1).activeRuleBadge, '12 SHD');
   assert.equal(getBossTurnRules(scaleEncounter(iron, 3), 4).nextTurnTitle, 'NEXT TURN: 8 SHD');
+  assert.equal(getBossTurnRules(iron, 1).nextTurnBody, 'After cast: RUST 1 highest kept tile.');
+  for (let level = 0; level <= 5; level++) {
+    const preview = game.getWardenPreview(level);
+    assert.equal(preview.length, 5);
+    for (const [index, warden] of preview.entries()) {
+      const boss = scaleEncounter(BOSS_GAUNTLET[index], level);
+      assert.equal(warden.id, boss.id);
+      assert.equal(warden.maxHp, boss.maxHp);
+      assert.equal(warden.turns, boss.turns);
+      assert.equal(warden.baseShield, boss.baseShield ? boss.baseShield + boss.shieldBonus : 0);
+      assert.equal(warden.track.length, boss.turns);
+    }
+    assert.equal(preview.at(-1).track.at(-1).label, 'FINALE!');
+  }
   assert.deepEqual(game.getGradeTable({ ascension: 5 }), { total: 25, thresholds: [
     { grade: 'S', maxTurns: 16 }, { grade: 'A', maxTurns: 21 }, { grade: 'B', maxTurns: 25 },
   ] });
@@ -92,6 +114,13 @@ function verifyContract() {
   const shuffled = game.shuffleRackOrder(battle);
   const before = JSON.stringify(battle.hand);
   const forge = (state, word) => [...word].reduce(game.forgeTileByLetter, state);
+  assert.deepEqual(game.getTurnTrack(title), []);
+  const seerTrack = game.getTurnTrack({ ...battle, turn: 3, boss: scaleEncounter(censor, 5), relics: [RELIC_CATALOG.seer_eye] });
+  assert.deepEqual(seerTrack.map(({ label, current, past }) => [label, current, past]), [
+    ['12 SHD', false, true], ['LOCK AE', false, true], ['OPEN', true, false], ['LOCK IOU', false, false], ['5+ PRC', false, false],
+  ]);
+  assert.match(seerTrack[0].detail, /4\+ Pierce/);
+  assert.match(seerTrack[1].detail, /Turn start: lock A, E/);
   const cast = greedyCast(battle);
   assert(cast?.preview.finalDamage > 0);
   const played = game.castForgedWord(cast.next);
@@ -117,6 +146,22 @@ function verifyContract() {
   const sparse = game.scrapTurnFallback({ ...battle, hand: Array(9).fill(null), bag: [null], discard: [] });
   assert.equal(sparse.turn, 2);
   assert(sparse.hand.every((tile) => tile === null));
+  const scrapDraft = game.enterStarterDraft(game.createRunState('R2-SCRAP-1', lexicon));
+  let scrapFight = game.chooseDraftRelic(scrapDraft, 'pure_forge');
+  for (const word of ['TAXIMEN', 'GANOFS']) scrapFight = game.castForgedWord(forge(scrapFight, word));
+  const scrapMap = game.chooseDraftRelic(scrapFight, 'vowel_spark');
+  const scrapRest = game.chooseRouteNode(scrapMap, scrapMap.routeMap.choices.find(({ kind }) => kind === 'rest').id);
+  const scrapCensor = game.chooseRestOption(scrapRest, 'bellows');
+  assert.equal(scrapCensor.hand.map(({ letter }) => letter).join(''), 'TAYCDRTOE');
+  const scrapSelected = game.forgeTileByRackIndex(scrapCensor, 7);
+  assert.deepEqual(game.getScrapInfo(scrapSelected), { allowed: true, reason: '', discardIndices: [7, 3],
+    extraIndices: [3], label: 'SCRAP O C · COSTS 1 TURN', turnCost: 1 });
+  const redrawn = game.scrapTurnFallback(scrapSelected);
+  assert.equal(redrawn.hand.map(({ letter }) => letter).join(''), 'TAYIDRTOE');
+  assert.deepEqual(redrawn.hand.flatMap((tile, i) => tile.justDrawn ? [i] : []), [3, 7]);
+  const finalScrap = { ...scrapSelected, turn: scrapSelected.boss.turns };
+  assert.deepEqual(game.getScrapInfo(finalScrap).discardIndices, []);
+  assert.equal(game.scrapTurnFallback(finalScrap).hand, finalScrap.hand);
   const silenced = { ...battle, turn: 5, boss: { ...finale, hp: finale.maxHp, turnsUsed: 4, usedWords: [] },
     relics: [RELIC_CATALOG.prefix_anvil], anvilRackIndices: [0, 1, 2],
     hand: [...'ORE'].map((letter) => ({ ...battle.hand[0], letter, locked: false })).concat(Array(6).fill(null)) };
@@ -149,8 +194,7 @@ function verifyContract() {
   const short = { ...peddler, embers: purchase.cost - 1 };
   const { feedback, ...rejected } = game.buyShopItem(short, purchase.slotId);
   assert.match(feedback.text, /1 SHORT/);
-  const { feedback: previousFeedback, ...beforePurchase } = short;
-  assert.deepEqual(rejected, beforePurchase, 'unaffordable purchase changes only feedback');
+  assert.deepEqual({ ...rejected, feedback: short.feedback }, short, 'unaffordable purchase changes only feedback');
   assert.equal(game.leaveShop(pending), pending);
   for (const cancel of [null, '__cancel__']) {
     const cancelled = game.resolveRelicReplace(pending, cancel);
@@ -173,7 +217,27 @@ function verifyContract() {
   assert.equal(game.chooseRestOption(hearth, 'bellows').reforgesMax, 3);
   const shrine = visit(crossroads(3), 'shrine');
   assert.deepEqual(game.chooseShrineOption(shrine, 'gold_vein').bagMods.extraLetters, ['K', 'X']);
-  assert.notEqual(game.chooseShrineOption(shrine, `transmute:${owned[0].id}`).relics[0].rarity, 'common');
+  const transmuted = game.chooseShrineOption(shrine, `transmute:${owned[0].id}`);
+  assert.notEqual(transmuted.relics[0].rarity, 'common');
+  assert.deepEqual(transmuted.lastTransmute, { from: owned[0], to: transmuted.relics[0] });
+  assert.equal(game.scrapTurnFallback(transmuted).lastTransmute, transmuted.lastTransmute);
+  assert.equal(fightTurn(transmuted, wordsByLetters).lastTransmute, null);
+  assert.equal(game.scrapTurnFallback({ ...transmuted, turn: transmuted.boss.turns }).lastTransmute, null);
+
+  const elite = eliteAtCrossroads(ELITES[2], 2);
+  const seerFight = { ...battle, phase: 'battle', turn: 3, boss: { ...elite, hp: elite.maxHp, turnsUsed: 2, usedWords: [] },
+    relics: [RELIC_CATALOG.seer_eye], hand: [...'RUST'].map((letter, i) => ({ ...battle.hand[i], letter, locked: false, rusted: true })),
+    anvilRackIndices: [0, 1, 2, 3] };
+  const stopped = game.castForgedWord(game.castForgedWord(seerFight));
+  assert(stopped.lastCastMeta.pierced && !stopped.lastCastMeta.shieldCountered && !stopped.lastCastMeta.shieldBroken);
+  assert.equal(stopped.stats.relicDamageBonus.seer_eye, 0);
+  const through = game.castForgedWord({ ...seerFight, turn: 2, boss: { ...seerFight.boss, hp: 1 } });
+  assert(through.lastCastMeta.shieldBroken);
+  assert.equal(through.stats.relicDamageBonus.seer_eye, 1);
+  assert.deepEqual(through.bossRecords.at(-1), { id: 'hex_weaver', spriteId: 'elite', paletteVariant: 'void',
+    isElite: true, act: 3, roman: 'III', name: 'RUNE REAVER', maxHp: elite.maxHp, remainingHp: 0,
+    turnsUsed: 3, maxTurns: 4, lastWord: 'RUST', lastDamage: through.lastCastMeta.damage,
+    killingWord: 'RUST', killingDamage: through.lastCastMeta.damage, status: 'DEFEATED' });
 
   const bag = createBattleBag(scopedRng(title, 'test'), { letterBonus: { E: 1 }, extraLetters: ['K', 'X'] }, { E: 2 });
   assert.equal(bag.filter(({ letter, bonusPoints }) => letter === 'E' && bonusPoints === 3).length, 2);
@@ -206,6 +270,19 @@ function verifyContract() {
     assert.equal(loadRecords().global.totalVictories, 1);
     assert(!game.castForgedWord(victory).summaryRecord.isNewBestGrade);
     assert.equal(getSeedBest('contract').wins, 2);
+    const previousLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
+    Object.defineProperty(globalThis, 'location', { configurable: true, value: { search: '?mock=legacy' } });
+    try {
+      const loss = game.scrapTurnFallback({ ...blank, seed: 'MOCK-QUERY', ascension: 4 });
+      assert.equal(loss.outcome, 'defeat');
+      assert.equal(loss.summaryRecord.saved, true);
+      assert.equal(getSeedBest('MOCK-QUERY', 4).highestAscensionCleared, null);
+      assert.equal(loss.bossRecords.at(-1).remainingHp, finale.maxHp);
+      assert.equal(loss.bossRecords.at(-1).lastWord, 'ORE');
+    } finally {
+      if (previousLocation) Object.defineProperty(globalThis, 'location', previousLocation);
+      else delete globalThis.location;
+    }
     for (let ascension = 1; ascension <= 5; ascension++) {
       assert(game.castForgedWord({ ...victory, ascension }).summaryRecord.isNewBestGrade);
       assert.equal(getSeedBest('contract', ascension).highestAscensionCleared, ascension);

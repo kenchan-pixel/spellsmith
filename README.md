@@ -27,11 +27,12 @@ Then open `http://127.0.0.1:4173/` (or jump straight to a deterministic run seed
 ## Core Rules & Controls
 
 - **Carry-Over Forge Rack** — Spend tiles from a nine-tile rack. Unused tiles become Tempered after a turn and can trigger carryover relics.
-- **Anti-Brick Guarantees**: Every refill aims for 3–5 vowels (`A, E, I, O, U`), always keeps 2+ vowels usable next turn despite Warden vowel locks (adding extra vowels only when a lock forces it), and pairs `Q` with `U`. If no word can be forged, `0` / **SCRAP TURN** redraws for 0 DMG.
+- **Anti-Brick Guarantees**: Every refill aims for 3–5 vowels (`A, E, I, O, U`), keeps 2+ vowels usable next turn despite Warden vowel locks, and pairs `Q` with `U`.
+- **Scrap** — Spend 1 turn for 0 DMG during battle outside Reforge mode, even with a playable word or Reforge charges left. Scrap replaces the anvil tiles, or up to four unlocked tiles if the anvil is empty. The preview includes extra tiles displaced to balance the refill. The final turn ends the fight without a redraw.
 - **Spell damage** — Add tile points and additive relic bonuses, apply the effective multiplier and Warden passives, then subtract Shield. Forge at the telegraphed Pierce length to ignore Shield.
 - **Threats & Reforge** — RUST drops a tile to 1 point. LOCK blocks the indicated vowels or consonants. HEX suppresses multiplier relics. MIRROR halves the damage of consecutive spells of equal length. DAMPEN caps the multiplier at ×2. EPILOGUE forbids repeat words and halves short words until FINALE. Reforge swaps tiles without spending a turn.
-- **Crossroads & Embers** — Win Embers by defeating enemies quickly and overkilling. Challenge an Elite for a Rare+ draft, trade at a Peddler, take a Hearth boon, or visit a Shrine. Elite defeat ends the run. Elite turns are excluded from grading.
-- **Ascension & grade** — A0–A5 are available from the start. The Last Word has 292 HP at A0 and 378 HP at A5. The Warden budget is 28 turns and falls to 25 at A5. Victory grades are S at 17 turns or fewer (16 at A5), A through 21, B through 25, and C from 26 through 28 on A0–A4. Defeat scores F. Seed records stay in this browser.
+- **Crossroads & Embers** — Win Embers by defeating enemies quickly and overkilling. Challenge an Elite for a Rare+ draft, trade at a Peddler, take a Hearth boon, or visit a Shrine. Elite defeat ends the run. Elite turns are excluded from grading. A shop replacement requires enough Embers for the listed price and settles on confirmation. Trade-in pays half the outgoing relic's base rarity price, before Ascension markup.
+- **Ascension & grade** — A0–A5 are available from the start. The Last Word has 284 HP at A0 and 363 HP at A5. The Warden budget is 28 turns and falls to 25 at A5. Victory grades are S at 17 turns or fewer (16 at A5), A through 21, B through 25, and C from 26 through 28 on A0–A4. Defeat scores F. Seed records stay in this browser.
 
 ### Controls
 

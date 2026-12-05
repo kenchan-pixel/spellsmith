@@ -48,7 +48,7 @@ export const BOSS_GAUNTLET = [
   },
   {
     id: 'last_word', roman: 'V', name: 'THE LAST WORD', subtitle: 'ACT V · SOVEREIGN OF THE LEXICON',
-    emblem: 'wraith', maxHp: 292, turns: 6, baseShield: 12, basePierceMinLen: 6,
+    emblem: 'wraith', maxHp: 284, turns: 6, baseShield: 12, basePierceMinLen: 6,
     passiveCode: 'EPILOGUE', passiveTitle: 'EPILOGUE', passiveText: 'No repeat words · <5 letters deal half until FINALE',
     noRepeatWords: true, shortHalfMaxLen: 4,
     schedule: schedule(rust, { ...lockIOU, end: 'hex_1' }, { ...dampen, end: 'hex_1' },
@@ -73,20 +73,19 @@ export function getBossIntent(boss, turn, pierceReduction = 0) {
   const slot = boss.schedule?.[turn] ?? open;
   const { shield, pierceMinLen } = defenses(boss, slot, pierceReduction);
   const nextSlot = boss.schedule?.[turn + 1] ?? open;
+  const end = turn < boss.turns ? slot.end : undefined;
   const label = slot.showPierce ? `${pierceMinLen}+ PRC`
-    : slot.showShield ? `${shield} SHD` : slot.label;
-  const lockDetail = slot.lock ? `Turn start: lock ${[...slot.lock].join(', ')}.` : '';
+    : slot.showShield ? `${shield} SHD` : slot.end && !end && !slot.detail && !slot.lock ? 'OPEN' : slot.label;
+  const lockDetail = slot.lock ? `lock ${[...slot.lock].join(', ')}.` : '';
   const castRules = [slot.detail,
     shield > 0 ? `${shield} Shield · ${pierceMinLen}+ Pierce.` : '',
   ].filter(Boolean).join(' ');
-  const castDetail = castRules ? `At cast: ${castRules}` : '';
-  const [kind, count] = slot.end?.split('_') ?? [];
-  const afterCast = kind && turn < boss.turns ? `After cast: ${kind.toUpperCase()} ${count} highest kept ${count === '1' ? 'tile' : 'tiles'}.` : '';
-  const startDetail = [lockDetail, castDetail].filter(Boolean).join(' ');
-  const detail = [startDetail, afterCast,
+  const [kind, count] = end?.split('_') ?? [];
+  const afterCast = kind ? `After cast: ${kind.toUpperCase()} ${count} highest kept ${count === '1' ? 'tile' : 'tiles'}.` : '';
+  const detail = [lockDetail ? `Turn start: ${lockDetail}` : '', castRules ? `At cast: ${castRules}` : '', afterCast,
     slot.braceNext ? `Next turn start: raise ${defenses(boss, nextSlot, pierceReduction).shield} Shield.` : '',
   ].filter(Boolean).join(' ') || 'Open cast.';
-  return { ...slot, label, detail, trackLabel: label, nextLabel: detail, startDetail, afterCast, shield, pierceMinLen };
+  return { ...slot, end, label, detail, trackLabel: label, nextLabel: detail, lockDetail, castRules, afterCast, shield, pierceMinLen };
 }
 
 export function getBossPassive(boss) {
@@ -119,7 +118,9 @@ export function getBossTurnRules(boss, turn, pierceReduction = 0) {
     nextTurnTitle: next ? `NEXT TURN: ${next.label}` : 'FINAL TURN',
     nextTurnBody: [
       slot.afterCast,
-      next ? next.startDetail : 'Defeat the enemy this turn.',
+      next?.lockDetail ? `Next turn start: ${next.lockDetail}` : '',
+      next?.castRules ? `Next cast: ${next.castRules}` : '',
+      next ? '' : 'Defeat the enemy this turn.',
     ].filter(Boolean).join(' ') || 'Open cast next turn.',
     nextTurnSeverity: next?.lock ? 'frost' : !next || kind === 'hex' || next.minLen ? 'danger' : kind || next.multCap ? 'warn' : 'calm',
   };
