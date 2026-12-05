@@ -64,7 +64,8 @@ export const BOSS_GAUNTLET = [
 function defenses(boss, slot, pierceReduction) {
   const rawShield = slot.shield ?? boss.baseShield;
   const shield = rawShield > 0 ? rawShield + (boss.shieldBonus ?? 0) : 0;
-  const pierce = slot.pierceMinLen ?? boss.basePierceMinLen ?? 0;
+  const rawPierce = slot.pierceMinLen ?? boss.basePierceMinLen ?? 0;
+  const pierce = Math.min(rawPierce, boss.pierceCap ?? Infinity);
   const pierceMinLen = pierce && pierceReduction ? Math.max(4, pierce - pierceReduction) : pierce;
   return { shield, pierceMinLen };
 }

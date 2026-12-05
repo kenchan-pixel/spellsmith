@@ -10,8 +10,9 @@ export const {
   createRunState, setRunAscension, enterStarterDraft, chooseDraftRelic, resolveRelicReplace, chooseRouteNode,
   buyShopItem, rerollShop, sellOwnedRelic, leaveShop, forgeTileByRackIndex, forgeTileByLetter, unforgeTileAt,
   popLastForgedTile, clearAnvilTiles, shuffleRackOrder, toggleReforgeMode, toggleReforgeCandidate, commitReforgeSwap,
-  castForgedWord, scrapTurnFallback, evaluateCurrentAnvil, predictKeptHazardTargets, getGradeTable, relicSellValue,
-  getScrapInfo, getShopQuote, getWardenPreview, getTurnTrack,
+  castForgedWord, scrapTurnFallback, useSpark, loadSparkWord, evaluateCurrentAnvil, predictKeptHazardTargets,
+  getGradeTable, relicSellValue, getScrapInfo, getShopQuote, getWardenPreview, getTurnTrack,
+  sparkQuota, getSparkState, getRackInsight, getCommonOpeningHint,
 } = E;
 export const { loadRecords, getSeedBest, getSeedBestAll } = R;
 export { ASCENSIONS };

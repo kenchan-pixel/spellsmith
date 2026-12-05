@@ -4,13 +4,13 @@
 
 import { BOSS_GAUNTLET } from '../data/bosses.js';
 import { getLexiconCount } from '../lexicon/lexicon.js';
-import { esc, kc, mem } from './html.js';
+import { ascLabel, esc, kc, mem } from './html.js';
 import { pxIcon } from './icons.js';
 import { getTitleStage, getWardenView, pxText, spriteIdOf } from './pixel-sprites.js';
 import { renderBattle } from './render-battle.js';
 import { renderCodex } from './render-codex.js';
 import { renderSummary } from './render-summary.js';
-import { ASCENSIONS, renderTitle } from './render-title.js';
+import { ascInfo, renderTitle } from './render-title.js';
 import { renderDraft, renderMap, renderRelicReplace, renderRest, renderShop, renderShrine } from './screens.js';
 
 function emberPill(state) {
@@ -34,7 +34,7 @@ function renderHeader(state, audio, flags) {
     <div class="brand">${pxIcon('flame', 20)}${pxText('SPELLSMITH', 2)}</div>
     ${steps}
     <div class="top-right">
-      ${state.phase !== 'title' ? `${emberPill(state)}<span class="pill asc" title="${ASCENSIONS[asc]?.[0] ?? ''}">A${asc}</span>` : ''}
+      ${state.phase !== 'title' ? `${emberPill(state)}<span class="pill asc ${asc < 0 ? 'story' : ''}" title="${esc(ascInfo(asc).title)}">${ascLabel(asc)}</span>` : ''}
       <span class="pill seed" title="Seed #${esc(state.seed)}">#${esc(state.seed)}</span>
       <button type="button" class="btn sm" data-action="toggle-rules">[?] CODEX</button>
       <button type="button" class="btn sm" data-action="toggle-sfx">${audio.isMuted() ? 'SFX OFF' : 'SFX ON'}</button>
@@ -46,14 +46,14 @@ function renderHeader(state, audio, flags) {
 const range = (n) => (n > 1 ? `1-${n}` : '1');
 function hints(state, flags) {
   switch (state.phase) {
-    case 'title': return [['ENTER', 'Start run'], ['← →', 'Ascension'], ['?', 'Codex & records']];
+    case 'title': return [['ENTER', 'Start run'], ['← →', 'Difficulty'], ['?', 'Codex & records']];
     case 'draft': return [[range(state.draftOffers?.length ?? 3), 'Pick relic'], ['TAB', 'Move focus'], ['?', 'Codex']];
     case 'map': return [[range(state.routeMap?.choices?.length ?? 3), 'Select path'], ['ENTER', 'Travel'], ['?', 'Codex']];
     case 'shop': return [[range(state.shop?.items?.length ?? 4), 'Select ware'], ['ENTER', 'Buy'], ['R', 'Reroll'], ['ESC', 'Leave']];
     case 'rest': return [[range(state.rest?.options?.length ?? 3), 'Select boon'], ['ENTER', 'Confirm']];
     case 'shrine': return flags.shrinePick ? [[range(state.shrine?.options?.find((o) => o.id === 'transmute')?.eligibleRelicIds?.length ?? state.relics.length), 'Offer relic'], ['ENTER', 'Confirm'], ['ESC', 'Back']] : [[range(state.shrine?.options?.length ?? 3), 'Select rite'], ['ENTER', 'Confirm']];
     case 'summary': return [['ENTER', 'New seed'], ['R', 'Replay seed'], ['T', 'Title']];
-    default: return [['A-Z', 'Forge'], ['BKSP', 'Undo'], ['ENTER', 'Cast'], ['SPACE', 'Shuffle'], ['TAB/R-CLICK', 'Reforge (nothing focused)'], [range(state.hand?.length ?? 9), 'Rack slot'], ['0', 'Scrap'], ['ESC', state.reforgeMode ? 'Cancel' : 'Clear']];
+    default: return [['A-Z', 'Forge'], ['BKSP', 'Undo'], ['ENTER', 'Cast'], ['SPACE', 'Shuffle'], ['TAB/R-CLICK', 'Reforge'], ...(state.spark?.max > 0 ? [['/', 'Spark']] : []), [range(state.hand?.length ?? 9), 'Slot'], ['0', 'Scrap'], ['ESC', state.reforgeMode ? 'Cancel' : 'Clear']];
   }
 }
 function renderFooter(state, flags) {

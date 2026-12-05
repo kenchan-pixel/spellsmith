@@ -18,7 +18,10 @@ const ASC_KEY = 'spellsmith_asc';
 const store = {
   get: () => {
     try {
-      return Math.max(0, Math.min(5, Number(localStorage.getItem(ASC_KEY)) || 0));
+      const raw = localStorage.getItem(ASC_KEY);
+      if (raw === null) return 0;
+      const n = Number(raw);
+      return Number.isInteger(n) ? Math.max(-1, Math.min(5, n)) : 0;
     } catch {
       return 0;
     }

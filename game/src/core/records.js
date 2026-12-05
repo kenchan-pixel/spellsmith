@@ -10,7 +10,7 @@ const MAX_RUNS = 20;
 const seedKey = (seed, ascension) => `${normalizeSeed(seed)}|A${ascension}`;
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const count = (value) => Number.isSafeInteger(value) && value >= 0;
-const level = (value) => count(value) && value <= 5;
+const level = (value) => Number.isSafeInteger(value) && value >= -1 && value <= 5;
 const nullable = (check, value) => value === null || check(value);
 const grade = (value) => typeof value === 'string' && value.length === 1 && GRADE_RANK.includes(value);
 const word = (value) => typeof value === 'string' && /^(?:-|[A-Z]{3,9})$/.test(value);
@@ -20,7 +20,9 @@ const validBest = (r) => isObject(r) && nullable(grade, r.bestGrade) && nullable
   && count(r.bestMult) && r.bestMult >= 1 && count(r.runs) && count(r.wins) && r.wins <= r.runs;
 const validSpell = (r) => isObject(r) && word(r.word) && count(r.damage) && seed(r.seed) && level(r.ascension);
 const validRun = (r) => isObject(r) && seed(r.seed) && level(r.ascension) && grade(r.grade)
-  && ['victory', 'defeat'].includes(r.outcome) && count(r.turns) && word(r.bestWord);
+  && ['victory', 'defeat'].includes(r.outcome) && count(r.turns) && word(r.bestWord)
+  && (r.sparksUsed === undefined || count(r.sparksUsed))
+  && (r.sparked === undefined || typeof r.sparked === 'boolean');
 
 function emptyRecords() {
   return { bySeed: {}, global: { highestAscensionCleared: null, topSpells: [], totalVictories: 0, recentRuns: [] } };
@@ -35,7 +37,7 @@ export function loadRecords() {
       || !Array.isArray(global.topSpells) || !global.topSpells.every(validSpell)
       || !Array.isArray(global.recentRuns) || !global.recentRuns.every(validRun)) return emptyRecords();
     const entries = Object.entries(data.bySeed);
-    if (!entries.every(([key, best]) => (/^[A-Z0-9-]{1,18}\|A[0-5]$/.test(key) || seed(key)) && validBest(best))) {
+    if (!entries.every(([key, best]) => (/^[A-Z0-9-]{1,18}\|A(?:-1|[0-5])$/.test(key) || seed(key)) && validBest(best))) {
       return emptyRecords();
     }
     // Legacy entries combined ascensions. Keep the aggregate under its recorded highest clear.
@@ -62,16 +64,19 @@ export function getSeedBest(seed, ascension = 0) {
 export function getSeedBestAll(seed) {
   const { bySeed } = loadRecords();
   const best = {};
-  for (let ascension = 0; ascension <= 5; ascension++) {
+  for (let ascension = -1; ascension <= 5; ascension++) {
     const record = bySeed[seedKey(seed, ascension)];
     if (record) best[ascension] = record;
   }
   return best;
 }
 
+const bumpCleared = (prev, ascension) => (prev == null ? ascension : Math.max(prev, ascension));
+
 function extendSeedRecord(state, previous) {
   const { stats, ascension } = state;
   const won = state.outcome === 'victory';
+  const sparksUsed = stats.sparksUsed ?? 0;
   const best = previous ?? {
     bestGrade: null, bestTurns: null, highestAscensionCleared: null,
     bestWord: '-', bestDamage: 0, bestMult: 1, runs: 0, wins: 0,
@@ -82,14 +87,16 @@ function extendSeedRecord(state, previous) {
   const seedRecord = {
     bestGrade: isNewBestGrade ? stats.grade : best.bestGrade,
     bestTurns: isNewBestTurns ? stats.totalTurnsUsed : best.bestTurns,
-    highestAscensionCleared: won ? Math.max(best.highestAscensionCleared ?? 0, ascension) : best.highestAscensionCleared,
+    highestAscensionCleared: won ? bumpCleared(best.highestAscensionCleared, ascension) : best.highestAscensionCleared,
     bestWord: isNewBestWord ? stats.bestWord : best.bestWord,
     bestDamage: Math.max(best.bestDamage, stats.bestDamage),
     bestMult: Math.max(best.bestMult, stats.bestMultiplier),
     runs: best.runs + 1,
     wins: best.wins + Number(won),
+    lastSparksUsed: sparksUsed,
+    sparked: sparksUsed > 0,
   };
-  return { isNewBestGrade, isNewBestTurns, isNewBestWord, seedRecord };
+  return { isNewBestGrade, isNewBestTurns, isNewBestWord, sparksUsed, sparked: sparksUsed > 0, seedRecord };
 }
 
 export function summarizeRunRecord(state, previous = null) {
@@ -107,6 +114,7 @@ export function recordCompletedRun(state) {
 
   const records = loadRecords();
   const { seed, ascension, stats, outcome } = state;
+  const sparksUsed = stats.sparksUsed ?? 0;
   const key = seedKey(seed, ascension);
   const previous = records.bySeed[key];
   const summaryRecord = { ...extendSeedRecord(state, previous), saved: true };
@@ -116,13 +124,15 @@ export function recordCompletedRun(state) {
   for (const oldest of seedKeys.slice(0, Math.max(0, seedKeys.length - MAX_SEEDS))) delete records.bySeed[oldest];
   const { global } = records;
   if (outcome === 'victory') {
-    global.highestAscensionCleared = Math.max(global.highestAscensionCleared ?? 0, ascension);
+    global.highestAscensionCleared = bumpCleared(global.highestAscensionCleared, ascension);
     global.totalVictories++;
   }
   global.topSpells = [...global.topSpells, ...stats.topSpells.map((spell) => ({ ...spell, seed, ascension }))]
     .sort((a, b) => b.damage - a.damage).slice(0, MAX_SPELLS);
-  global.recentRuns = [{ seed, ascension, outcome, grade: stats.grade, turns: stats.totalTurnsUsed, bestWord: stats.bestWord },
-    ...global.recentRuns].slice(0, MAX_RUNS);
+  global.recentRuns = [{
+    seed, ascension, outcome, grade: stats.grade, turns: stats.totalTurnsUsed,
+    bestWord: stats.bestWord, sparksUsed, sparked: sparksUsed > 0,
+  }, ...global.recentRuns].slice(0, MAX_RUNS);
   let result = summaryRecord;
   try {
     globalThis.localStorage.setItem(KEY, JSON.stringify(records));

@@ -7,6 +7,7 @@ import { relicIcon } from './icons.js';
 import { spriteIdOf, spriteURL } from './pixel-sprites.js';
 
 export const esc = (t) => String(t ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+export const ascLabel = (level) => (level < 0 ? 'STORY' : `A${level}`);
 export const kc = (k) => `<span class="keycap">${k}</span>`;
 export const tilePts = (t) => (t.rusted ? 1 : t.basePoints + (t.bonusPoints ?? 0));
 export const sellValue = (r) => r.sellValue ?? relicSellValue(r);

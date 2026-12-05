@@ -58,7 +58,7 @@ Deterministic packager writing `game/`, `screenshots/`, and canonical `dossier.j
 
 For a headless balance check, run `node scripts/verify-balance.mjs`.
 
-Word list credit — ENABLE, public domain.
+Word list credit — ENABLE (public domain), [Wordnik wordlist](https://github.com/wordnik/wordlist) (MIT), and [SCOWL / ESDB](https://wordlist.aspell.net) size 80 (Kevin Atkinson; notices in [LICENSE](LICENSE)).
 
 ---
 

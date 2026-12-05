@@ -6,7 +6,7 @@
  * offers, boss (isElite/spriteId/paletteVariant/lastWordLength/usedWords/isFinalTurn,
  * passive: { label, text } | null), hand tiles
  * (turnsHeld/bonusPoints), lastCastMeta, summaryRecord and cumulative stats.
- * Flow: createRunState(seed, lexicon, ascension=0), setRunAscension(state, level),
+ * Flow: createRunState(seed, lexicon, ascension=0), setRunAscension(state, level) (-1..5),
  * enterStarterDraft(state), chooseDraftRelic(state, relicId), chooseRouteNode(state, nodeId).
  * Shop: buyShopItem(state, slotId), rerollShop(state), sellOwnedRelic(state, relicId),
  * leaveShop(state), relicSellValue(relic, state), RARITY_PRICE.
@@ -17,16 +17,12 @@
  * Combat actions (state first): forgeTileByRackIndex(rackIndex), forgeTileByLetter(letter),
  * unforgeTileAt(anvilPos), popLastForgedTile(), clearAnvilTiles(), shuffleRackOrder(),
  * toggleReforgeMode(forceState=null), toggleReforgeCandidate(rackIndex), commitReforgeSwap(),
- * castForgedWord(), scrapTurnFallback(). Read-only previews: evaluateCurrentAnvil(state)
- * (effective turnRules even on invalid spells, reasonCode/reasonText,
- * shieldCountered, rawMult/effectiveMult, multipliers with applied/appliedFactor,
- * bossModifiers with unique kind/text), predictKeptHazardTargets(state)
- * (Map<rackIndex, hazardKind>, or [] if lethal/final turn), hasAnyPlayableWord(state),
- * getScrapInfo(state) ({ allowed, reason, discardIndices, extraIndices, label, turnCost }),
- * getGradeTable(state) ({ total, thresholds: [{ grade, maxTurns }] }).
- * lastCastMeta: word/damage/pierced/isLethal/isPalindrome/effectiveMult/triggers/hazardsHit/
- * embersEarned. It changes on a cast and clears on scrap or a new encounter.
- * The summary transition writes summaryRecord once, including saved and the isNew* flags.
+ * castForgedWord(), scrapTurnFallback(), useSpark(), loadSparkWord().
+ * Read-only previews: evaluateCurrentAnvil(state), predictKeptHazardTargets(state),
+ * hasAnyPlayableWord(state), getScrapInfo(state), getGradeTable(state),
+ * sparkQuota(ascension), getSparkState(state), getRackInsight(state), getCommonOpeningHint(state).
+ * state.spark: { left, max, stage, pick } (stage 0=idle, 1=clue, 2=revealed).
+ * state.stats.sparksUsed counts Spark charges spent across the run.
  */
 import { BOSS_GAUNTLET, getBossIntent, getBossPassive, getBossTurnRules } from '../data/bosses.js';
 import { scaleEncounter, wardenTurnBudget } from '../data/ascension.js';
@@ -58,8 +54,14 @@ export function isEngineRunCompletion(state) {
 const battleRng = (state, scope) => scopedRng(state, `bag:${state.actIndex}:${state.boss.id}${scope}`);
 const lockHand = (hand, locks) => hand.map((tile) => tile && ({ ...tile, locked: locks.includes(tile.letter) }));
 
+export function sparkQuota(ascension) {
+  return ascension < 0 ? 3 : ascension <= 2 ? 1 : 0;
+}
+
+const resetSpark = (spark) => (spark ? { ...spark, stage: 0, pick: null } : { left: 0, max: 0, stage: 0, pick: null });
+
 export function createRunState(seed, lexicon, ascension = 0) {
-  const level = Number.isInteger(ascension) && ascension >= 0 && ascension <= 5 ? ascension : 0;
+  const level = Number.isInteger(ascension) && ascension >= -1 && ascension <= 5 ? ascension : 0;
   return {
     seed: normalizeSeed(seed), lexicon, ascension: level, turnBudget: wardenTurnBudget(level),
     phase: 'title', outcome: null, actIndex: 0, boss: null, turn: 1, embers: level >= 2 ? 0 : 15,
@@ -70,17 +72,18 @@ export function createRunState(seed, lexicon, ascension = 0) {
     bag: [], discard: [], hand: Array(HAND_SIZE).fill(null), anvilRackIndices: [],
     reforgeMode: false, reforgeSelected: [], reforgeAnvilRackIndices: [],
     reforgesLeft: 2, reforgesMax: 2, reforgeSwapLimit: 3, wardKeyPrimed: false,
+    spark: { left: 0, max: 0, stage: 0, pick: null },
     visualShuffleCount: 0, confirmZeroCast: false, feedback: null, lastCastBanner: null, lastCastMeta: null,
     forgeLog: [], bossRecords: [], summaryRecord: null, lastTransmute: null,
     stats: {
       bestWord: '-', bestDamage: 0, bestMultiplier: 1, totalWordsCast: 0, totalTurnsUsed: 0,
-      totalDamage: 0, damageDealt: 0, relicDamageBonus: {}, relicTriggers: {}, topSpells: [],
+      totalDamage: 0, damageDealt: 0, sparksUsed: 0, relicDamageBonus: {}, relicTriggers: {}, topSpells: [],
     },
   };
 }
 
 export function setRunAscension(state, level) {
-  if (state.phase !== 'title' || !Number.isInteger(level) || level < 0 || level > 5 || level === state.ascension) return state;
+  if (state.phase !== 'title' || !Number.isInteger(level) || level < -1 || level > 5 || level === state.ascension) return state;
   return createRunState(state.seed, state.lexicon, level);
 }
 
@@ -118,8 +121,9 @@ function startEncounter(state, actIndex, elitePreview = null) {
   };
   boss.passive = getBossPassive(boss);
   const hasBellows = hasRelic(state, 'master_bellows');
-  const reforgesMax = (state.ascension === 5 && boss.id === 'last_word' ? 1 : 2)
-    + Number(hasBellows) + (boss.isElite ? 0 : state.bellowsBoon);
+  const baseReforges = state.ascension < 0 ? 3 : state.ascension === 5 && boss.id === 'last_word' ? 1 : 2;
+  const reforgesMax = baseReforges + Number(hasBellows) + (boss.isElite ? 0 : state.bellowsBoon);
+  const q = sparkQuota(state.ascension);
   const rng = battleRng({ ...state, actIndex, boss }, '');
   const bag = createBattleBag(rng, state.bagMods, state.bagGilds);
   const discard = [];
@@ -135,6 +139,7 @@ function startEncounter(state, actIndex, elitePreview = null) {
     ...state, phase: 'battle', actIndex, boss, turn: 1, bag, discard, hand,
     draftOffers: [], shop: null, rest: null, shrine: null, bellowsBoon: boss.isElite ? state.bellowsBoon : 0,
     reforgesLeft: reforgesMax, reforgesMax, reforgeSwapLimit: hasBellows ? 4 : 3, wardKeyPrimed: false,
+    spark: { left: q, max: q, stage: 0, pick: null },
     anvilRackIndices: [], reforgeSelected: [], reforgeAnvilRackIndices: [], reforgeMode: false, confirmZeroCast: false,
     feedback: null, lastCastBanner: null, lastCastMeta: null, forgeLog: [],
   };
@@ -327,7 +332,7 @@ export function shuffleRackOrder(state) {
     ...state, visualShuffleCount: state.visualShuffleCount + 1, hand: order.map((i) => state.hand[i]),
     anvilRackIndices: state.anvilRackIndices.map((i) => order.indexOf(i)),
     reforgeAnvilRackIndices: (state.reforgeAnvilRackIndices ?? []).map((i) => order.indexOf(i)),
-    reforgeSelected: state.reforgeSelected.map((i) => order.indexOf(i)), feedback: null,
+    reforgeSelected: state.reforgeSelected.map((i) => order.indexOf(i)), spark: resetSpark(state.spark), feedback: null,
   };
 }
 
@@ -377,6 +382,7 @@ export function commitReforgeSwap(state) {
     anvilRackIndices: (state.reforgeAnvilRackIndices ?? []).filter((i) => !selected.includes(i)),
     reforgeAnvilRackIndices: [],
     wardKeyPrimed: state.wardKeyPrimed || (state.reforgesLeft === state.reforgesMax && hasRelic(state, 'ward_key')),
+    spark: resetSpark(state.spark),
     feedback: { kind: 'good', text: 'REFORGED · FREE ACTION' },
   };
 }
@@ -406,7 +412,9 @@ function keptHazardTargets(state, spentIndices) {
 
 export function getGradeTable(state) {
   const total = state.turnBudget ?? wardenTurnBudget(state.ascension);
-  const limits = [['S', state.ascension === 5 ? 16 : 17], ['A', 21], ['B', 25], ['C', total]];
+  const limits = state.ascension < 0
+    ? [['S', 21], ['A', 25], ['B', 29], ['C', total]]
+    : [['S', state.ascension === 5 ? 16 : 17], ['A', 21], ['B', 25], ['C', total]];
   return { total, thresholds: limits.filter(([, max], i) => i === 0 || total > limits[i - 1][1])
     .map(([grade, maxTurns]) => ({ grade, maxTurns: Math.min(maxTurns, total) })) };
 }
@@ -549,7 +557,7 @@ function spendTurn(state, result, spentIndices, refillPlan) {
     : 'SCRAP TURN · REDREW TILES FOR 0 DMG';
   const next = {
     ...state, boss, stats, embers: state.embers + earned, lastCastMeta, lastCastBanner: banner,
-    lastTransmute: result ? null : state.lastTransmute,
+    lastTransmute: result ? null : state.lastTransmute, spark: resetSpark(state.spark),
     forgeLog: [receipt, ...state.forgeLog].slice(0, 3), anvilRackIndices: [], confirmZeroCast: false,
     wardKeyPrimed: !result && state.wardKeyPrimed, feedback: null,
   };
@@ -650,4 +658,203 @@ export function hasAnyPlayableWord(state) {
   cache.set(key, found);
   if (cache.size > 500) cache.delete(cache.keys().next().value);
   return found;
+}
+
+const commonIndexCache = new WeakMap();
+const insightCache = new WeakMap();
+
+function getCommonEntries(lexicon) {
+  let entries = commonIndexCache.get(lexicon);
+  if (entries) return entries;
+  entries = [];
+  for (const word of lexicon.origins.keys()) {
+    if (word.length < 3 || word.length > 9 || !lexicon.words.has(word)) continue;
+    let mask = 0;
+    const counts = new Uint8Array(26);
+    for (let i = 0; i < word.length; i++) {
+      const code = word.charCodeAt(i) - 65;
+      mask |= 1 << code;
+      counts[code]++;
+    }
+    entries.push({ word, mask, counts });
+  }
+  commonIndexCache.set(lexicon, entries);
+  return entries;
+}
+
+function unlockedRackProfile(state) {
+  const byLetter = new Map();
+  const handCounts = new Uint8Array(26);
+  let handMask = 0;
+  let totalHandTiles = 0;
+  state.hand.forEach((tile, index) => {
+    if (!tile) return;
+    totalHandTiles++;
+    if (tile.locked) return;
+    const code = tile.letter.charCodeAt(0) - 65;
+    handMask |= 1 << code;
+    handCounts[code]++;
+    if (!byLetter.has(tile.letter)) byLetter.set(tile.letter, []);
+    byLetter.get(tile.letter).push({ tile, index });
+  });
+  for (const list of byLetter.values()) {
+    list.sort((a, b) => Number(a.tile.hexed) - Number(b.tile.hexed)
+      || Number(a.tile.rusted) - Number(b.tile.rusted)
+      || tilePoints(b.tile) - tilePoints(a.tile)
+      || byId(a.tile, b.tile));
+  }
+  const lettersKey = [...byLetter.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([l, list]) => l.repeat(list.length)).join('');
+  return { byLetter, handCounts, handMask, totalHandTiles, lettersKey };
+}
+
+function commonMatchesForState(state, profile) {
+  const excluded = state.boss.noRepeatWords ? new Set(state.boss.usedWords ?? []) : null;
+  const entries = getCommonEntries(state.lexicon);
+  const { handMask, handCounts } = profile;
+  const matched = [];
+  for (const entry of entries) {
+    if ((entry.mask & handMask) !== entry.mask || excluded?.has(entry.word)) continue;
+    const w = entry.word;
+    let ok = true;
+    for (let i = 0; i < w.length; i++) {
+      const code = w.charCodeAt(i) - 65;
+      if (entry.counts[code] > handCounts[code]) { ok = false; break; }
+    }
+    if (ok) matched.push(w);
+  }
+  return matched;
+}
+
+function evaluateCandidateWord(word, state, profile) {
+  const used = new Map();
+  const indices = [];
+  const tiles = [];
+  for (const ch of word) {
+    const k = used.get(ch) ?? 0;
+    const pick = profile.byLetter.get(ch)[k];
+    used.set(ch, k + 1);
+    indices.push(pick.index);
+    tiles.push(pick.tile);
+  }
+  const ev = computeSpellDamage({
+    ...state, tiles, unspentCount: profile.totalHandTiles - tiles.length,
+  });
+  return { word, indices, ev };
+}
+
+/** Count common formable words and pierce candidates on the current unlocked rack. */
+export function getRackInsight(state) {
+  if (state.phase !== 'battle' || !state.boss) return { count: 0, longest: 0, pierceCount: 0 };
+  const profile = unlockedRackProfile(state);
+  const rules = getBossTurnRules(state.boss, state.turn, Number(hasRelic(state, 'seer_eye')));
+  const pierceMin = rules.shield > 0 && rules.pierceMinLen > 0 ? rules.pierceMinLen : 0;
+  const excluded = state.boss.noRepeatWords ? (state.boss.usedWords ?? []).join(',') : '';
+  const key = `${profile.lettersKey}|${pierceMin}|${excluded}`;
+  let cache = insightCache.get(state.lexicon);
+  if (!cache) insightCache.set(state.lexicon, (cache = new Map()));
+  if (cache.has(key)) {
+    const cached = cache.get(key);
+    cache.delete(key);
+    cache.set(key, cached);
+    return cached;
+  }
+  const matches = commonMatchesForState(state, profile);
+  let longest = 0;
+  let pierceCount = 0;
+  for (const word of matches) {
+    if (word.length > longest) longest = word.length;
+    if (pierceMin && word.length >= pierceMin) pierceCount++;
+  }
+  const insight = { count: matches.length, longest, pierceCount };
+  cache.set(key, insight);
+  if (cache.size > 250) cache.delete(cache.keys().next().value);
+  return insight;
+}
+
+function selectBestCommonWord(state, { preferOpening = false } = {}) {
+  const profile = unlockedRackProfile(state);
+  const matches = commonMatchesForState(state, profile);
+  if (!matches.length) return null;
+  const rules = getBossTurnRules(state.boss, state.turn, Number(hasRelic(state, 'seer_eye')));
+  const needPierce = rules.shield > 0 && rules.pierceMinLen > 0;
+  const pure = preferOpening && hasRelic(state, 'pure_forge');
+  const pool = preferOpening && matches.some((w) => w.length >= 4 && w.length <= 6)
+    ? matches.filter((w) => w.length >= 4 && w.length <= 6) : matches;
+
+  let best = null;
+  for (const word of pool) {
+    const cand = evaluateCandidateWord(word, state, profile);
+    if (!cand.ev.valid) continue;
+    const isIso5 = pure && word.length >= 5 && cand.ev.analysis.isIsogram;
+    const pierce = Boolean(cand.ev.shieldCountered || cand.ev.pierced);
+    const dmg = cand.ev.finalDamage;
+    const dist = Math.abs(word.length - 5);
+    if (!best) {
+      best = { ...cand, pierce, isIso5, dmg, dist };
+      continue;
+    }
+    const cmp = preferOpening
+      ? (Number(isIso5) - Number(best.isIso5)) || (dmg - best.dmg) || (best.dist - dist)
+      : (Number(cand.ev.isLethal) - Number(best.ev.isLethal))
+        || (needPierce ? Number(pierce) - Number(best.pierce) : 0)
+        || (dmg - best.dmg)
+        || (best.dist - dist)
+        || (best.word.length - word.length);
+    if (cmp > 0 || (cmp === 0 && word < best.word)) {
+      best = { ...cand, pierce, isIso5, dmg, dist };
+    }
+  }
+  return best;
+}
+
+export function getCommonOpeningHint(state) {
+  if (state.phase !== 'battle' || !state.boss) return null;
+  return selectBestCommonWord(state, { preferOpening: true })?.word ?? null;
+}
+
+export function getSparkState(state) {
+  return state.spark ?? { left: 0, max: 0, stage: 0, pick: null };
+}
+
+export function useSpark(state) {
+  if (state.phase !== 'battle' || !state.boss) return state;
+  if (state.reforgeMode) return warn(state, 'EXIT REFORGE TO USE SPARK');
+  const spark = getSparkState(state);
+  if (spark.stage >= 2) return state;
+  if (spark.stage === 1) return { ...state, spark: { ...spark, stage: 2 }, feedback: null };
+  if (spark.left <= 0) return warn(state, spark.max > 0 ? 'NO SPARKS LEFT THIS FIGHT' : 'NO SPARKS AT THIS ASCENSION');
+  const chosen = selectBestCommonWord(state);
+  if (!chosen) return warn(state, 'NO COMMON WORD ON THIS RACK — TRY REFORGE');
+  const { word, indices, ev } = chosen;
+  const relicNames = [...new Set([
+    ...ev.additives.map((a) => a.name),
+    ...ev.multipliers.filter((m) => m.applied).map((m) => m.name),
+  ])];
+  const pick = {
+    word, indices, length: word.length, prefix: word.slice(0, word.length <= 3 ? 1 : 2),
+    damage: ev.finalDamage, pierce: Boolean(ev.shieldCountered || ev.pierced), lethal: Boolean(ev.isLethal), relicNames,
+  };
+  return {
+    ...state,
+    spark: { ...spark, left: spark.left - 1, stage: 1, pick },
+    stats: { ...state.stats, sparksUsed: (state.stats.sparksUsed ?? 0) + 1 },
+    feedback: null,
+  };
+}
+
+export function loadSparkWord(state) {
+  if (state.phase !== 'battle' || state.reforgeMode) return state;
+  const spark = state.spark;
+  if (!spark || spark.stage < 1 || !spark.pick) return state;
+  if (!spark.pick.indices.every((idx) => state.hand[idx] && !state.hand[idx].locked)) {
+    return warn(state, 'SPARK HINT STALE — TRY ANOTHER CAST');
+  }
+  return {
+    ...state,
+    anvilRackIndices: [...spark.pick.indices],
+    spark: { ...spark, stage: 2 },
+    confirmZeroCast: false,
+    feedback: null,
+  };
 }

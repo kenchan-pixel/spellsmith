@@ -90,7 +90,7 @@ function verifyContract() {
   assert.equal(getBossTurnRules(scaleEncounter(censor, 3), 1).activeRuleBadge, '12 SHD');
   assert.equal(getBossTurnRules(scaleEncounter(iron, 3), 4).nextTurnTitle, 'NEXT TURN: 8 SHD');
   assert.equal(getBossTurnRules(iron, 1).nextTurnBody, 'After cast: RUST 1 highest kept tile.');
-  for (let level = 0; level <= 5; level++) {
+  for (let level = -1; level <= 5; level++) {
     const preview = game.getWardenPreview(level);
     assert.equal(preview.length, 5);
     for (const [index, warden] of preview.entries()) {
@@ -103,12 +103,36 @@ function verifyContract() {
     }
     assert.equal(preview.at(-1).track.at(-1).label, 'FINALE!');
   }
+  assert.equal(game.getWardenPreview(-1)[1].track.at(-1).label, '5+ PRC');
+  assert.deepEqual(game.getGradeTable({ ascension: -1 }), { total: 33, thresholds: [
+    { grade: 'S', maxTurns: 21 }, { grade: 'A', maxTurns: 25 }, { grade: 'B', maxTurns: 29 }, { grade: 'C', maxTurns: 33 },
+  ] });
   assert.deepEqual(game.getGradeTable({ ascension: 5 }), { total: 25, thresholds: [
     { grade: 'S', maxTurns: 16 }, { grade: 'A', maxTurns: 21 }, { grade: 'B', maxTurns: 25 },
   ] });
 
   const title = game.createRunState('CONTRACT', lexicon);
-  for (let level = 0; level <= 5; level++) assert.equal(game.setRunAscension(title, level).ascension, level);
+  for (let level = -1; level <= 5; level++) assert.equal(game.setRunAscension(title, level).ascension, level);
+  assert.deepEqual([-1, 0, 2, 3, 5].map(game.sparkQuota), [3, 1, 1, 0, 0]);
+  const storyBattle = game.chooseDraftRelic(game.enterStarterDraft(game.setRunAscension(title, -1)), 'echo_rune');
+  assert.equal(storyBattle.reforgesMax, 3);
+  assert.equal(storyBattle.spark.max, 3);
+  const insight = game.getRackInsight(storyBattle);
+  assert(insight.count > 0 && insight.longest >= 3);
+  assert(lexicon.origins.has(game.getCommonOpeningHint(storyBattle)));
+  const sp1 = game.useSpark(storyBattle);
+  assert.equal(sp1.spark.stage, 1);
+  assert.equal(sp1.spark.left, 2);
+  assert(lexicon.origins.has(sp1.spark.pick.word));
+  const sp2 = game.useSpark(sp1);
+  assert.equal(sp2.spark.stage, 2);
+  assert.equal(sp2.spark.left, 2);
+  const loaded = game.loadSparkWord(sp1);
+  assert.equal(loaded.spark.stage, 2);
+  assert.deepEqual(loaded.anvilRackIndices, sp1.spark.pick.indices);
+  const sparkCast = game.castForgedWord(loaded);
+  assert.equal(sparkCast.spark.stage, 0);
+  assert.equal(sparkCast.stats.sparksUsed, 1);
   const draft = game.enterStarterDraft(title);
   const battle = game.chooseDraftRelic(draft, 'pure_forge');
   const shuffled = game.shuffleRackOrder(battle);
@@ -283,11 +307,13 @@ function verifyContract() {
       if (previousLocation) Object.defineProperty(globalThis, 'location', previousLocation);
       else delete globalThis.location;
     }
+    assert(game.castForgedWord({ ...victory, ascension: -1 }).summaryRecord.isNewBestGrade);
+    assert.equal(getSeedBest('contract', -1).highestAscensionCleared, -1);
     for (let ascension = 1; ascension <= 5; ascension++) {
       assert(game.castForgedWord({ ...victory, ascension }).summaryRecord.isNewBestGrade);
       assert.equal(getSeedBest('contract', ascension).highestAscensionCleared, ascension);
     }
-    assert.deepEqual(Object.keys(getSeedBestAll(' contract ')), ['0', '1', '2', '3', '4', '5']);
+    assert.deepEqual(Object.keys(getSeedBestAll(' contract ')).sort((a, b) => Number(a) - Number(b)), ['-1', '0', '1', '2', '3', '4', '5']);
     assert.equal(getSeedBest('contract').wins, 2);
     privateMode = true;
     const failed = game.castForgedWord({ ...victory, seed: 'PRIVATE' }).summaryRecord;
@@ -512,7 +538,7 @@ assert(starter === null || STARTER_RELIC_IDS.includes(starter), 'Unknown starter
 assert(forceBoon === null || ['bellows', 'temper', 'embers'].includes(forceBoon), 'Unknown boon');
 assert(!(starter && forceBoon) && (mode !== 'starters' || (!starter && !forceBoon)), 'Force one variable at a time');
 assert(['endpoints', 'ladder', 'starters'].includes(mode));
-const levels = mode === 'ladder' ? [0, 1, 2, 3, 4, 5] : [0, 1, 5];
+const levels = mode === 'ladder' ? [-1, 0, 1, 2, 3, 4, 5] : [-1, 0, 1, 5];
 const solver = proxy ? 'proxy' : 'full';
 const vocabulary = proxy ? indexWords(proxyWords) : wordsByLetters;
 console.log(JSON.stringify({ solver, knownWords: proxy ? proxyWords.length : lexicon.words.size }));

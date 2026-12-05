@@ -93,14 +93,17 @@ b{font-weight:700}
 .pillars{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;width:1100px}
 .pillars .panel b{display:flex;align-items:center;gap:8px;font:700 13px var(--mono);letter-spacing:.08em;color:var(--amber)}
 .pillars p{margin:6px 0 0;color:var(--parch)}
-.ctl-row{display:flex;align-items:center;justify-content:center;gap:22px;width:1100px;padding:7px 14px;font:700 14px var(--mono);color:var(--ivory);background:#0c0910;border:2px solid var(--gold);box-shadow:0 3px 0 #0a070c}
+.ctl-row{display:flex;align-items:center;justify-content:center;gap:16px;width:1100px;padding:7px 14px;font:700 13px var(--mono);color:var(--ivory);background:#0c0910;border:2px solid var(--gold);box-shadow:0 3px 0 #0a070c}
 .ctl-row>b{color:var(--amber);letter-spacing:.14em}.ctl-row i{font-style:normal;color:var(--parch);margin-left:5px}
 .ctl-row .keycap{min-width:26px;padding:2px 7px;font-size:14px}
 .asc-bar{display:flex;align-items:center;gap:14px;width:1100px;padding:8px 14px}
 .asc-btns{display:flex;gap:6px}
-.asc-btn{position:relative;width:46px;padding:6px 0;font:700 14px var(--mono);background:var(--void);color:var(--ash);border:2px solid var(--iron);cursor:pointer;box-shadow:0 3px 0 #0a070c}
+.asc-btn{position:relative;width:44px;padding:6px 0;font:700 13px var(--mono);background:var(--void);color:var(--ash);border:2px solid var(--iron);cursor:pointer;box-shadow:0 3px 0 #0a070c}
+.asc-btn.story{width:62px;color:var(--pierce);border-color:#265b4c}
 .asc-btn:hover{color:var(--ivory);border-color:var(--bronze)}
 .asc-btn.on{color:#1d1018;background:var(--hex);border-color:#efc8ff;box-shadow:0 3px 0 #5a2f7a,0 0 12px rgba(196,102,255,.5)}
+.asc-btn.story.on{color:#0b1a14;background:var(--pierce);border-color:#b8ffe6;box-shadow:0 3px 0 #1f614d,0 0 12px rgba(96,232,168,.45)}
+.pill.asc.story{color:var(--pierce);border-color:var(--pierce)}
 .crown{position:absolute;top:-7px;left:50%;width:12px;height:6px;margin-left:-6px;background:var(--amber);clip-path:polygon(0 100%,0 0,25% 50%,50% 0,75% 50%,100% 0,100% 100%)}
 .asc-desc{font:12px var(--mono);color:var(--parch)}.asc-desc b{color:var(--hex);margin-right:6px}
 .seed-row{display:flex;align-items:center;gap:8px;width:1100px}
@@ -150,6 +153,10 @@ b{font-weight:700}
 .anvil-empty.receipt{padding:6px 10px;color:var(--ivory);letter-spacing:.04em;background:rgba(196,102,255,.18);border:2px solid var(--hex);display:flex;align-items:center;gap:8px;animation:none;max-width:860px}.receipt b{color:var(--amber)}
 .decide{display:block;margin-top:3px;font:700 13px var(--mono);color:var(--ivory)}.decide em{font-style:normal}
 .btn.reforge{border-color:var(--frost);color:var(--frost)}.btn.scrap{border-color:var(--rust);color:#ffb08a;background:#2a1610}
+.btn.spark{display:inline-flex;align-items:center;gap:5px;border-color:var(--gold);color:var(--crit);background:#24190c}
+.btn.spark.clue{background:#34220c;border-color:var(--crit);box-shadow:0 0 10px rgba(255,212,110,.25)}
+.btn.spark.rev{border-color:var(--pierce);color:var(--pierce);background:#10231b}
+.rack-panel .sec b{color:var(--crit)}
 .tile.sx{outline:3px dashed var(--rust);outline-offset:2px;opacity:.75}.tile.sx2{outline:3px dotted var(--amber);outline-offset:2px;opacity:.75}
 .tut-hint{display:inline-block;margin-left:4px;padding:0 6px;background:#2a1608;color:var(--amber);font:700 12px var(--mono)}.tut-hint b{color:var(--crit)}
 .need{font-style:normal;margin-left:6px;color:var(--hpt)}.ware.poor{filter:saturate(.45);opacity:.8}
@@ -222,8 +229,8 @@ b{font-weight:700}
 .rack-panel{display:flex;flex-direction:column;padding:8px 12px}
 .held-sum{color:var(--amber);overflow:hidden;text-overflow:ellipsis}
 .rack{display:flex;justify-content:center;gap:12px;padding:6px 0 18px}
-.rack-actions{display:flex;align-items:center;gap:8px;margin-top:auto}
-.rack-actions .cta{margin-left:auto;min-width:300px}
+.rack-actions{display:flex;align-items:center;gap:6px;margin-top:auto}
+.rack-actions .cta{margin-left:auto;min-width:250px}
 /* route map & shops */
 .trailmap{display:flex;align-items:center;justify-content:center;gap:4px;padding:6px 0}
 .fort{display:flex;flex-direction:column;align-items:center;gap:2px;font:700 12px var(--mono);color:var(--ash)}

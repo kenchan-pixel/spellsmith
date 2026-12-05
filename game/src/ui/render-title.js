@@ -4,31 +4,33 @@
 
 import { normalizeSeed } from '../core/seeded-rng.js';
 import { ASCENSIONS as ASC_DATA, getSeedBest, getSeedBestAll, loadRecords } from './actions.js';
-import { esc, kc } from './html.js';
+import { ascLabel, esc, kc } from './html.js';
 import { pxIcon } from './icons.js';
 import { pxText } from './pixel-sprites.js';
 
-export const ASCENSIONS = ASC_DATA.map((a) => [a.title.toUpperCase(), a.detail]);
+export const ASCENSIONS = ASC_DATA.map((a) => [a.title.toUpperCase(), a.detail, a.level]);
+export const ascInfo = (level) => ASC_DATA.find((a) => a.level === level) ?? ASC_DATA[1];
 
 /** Battle keys shown on the title (bindings live in controls.js): [key, action, alternative input]. */
-const TITLE_KEYS = [['A–Z', 'Forge', 'CLICK'], ['BACKSPACE', 'Unforge'], ['SPACE', 'Shuffle'], ['TAB', 'Reforge'], ['ENTER', 'Cast'], ['?', 'Rules']];
+const TITLE_KEYS = [['A–Z', 'Forge', 'CLICK'], ['BACKSPACE', 'Unforge'], ['SPACE', 'Shuffle'], ['TAB', 'Reforge'], ['/', 'Spark'], ['ENTER', 'Cast'], ['?', 'Rules']];
 const controlsRow = () => `<section class="ctl-row" aria-label="Controls"><b>CONTROLS</b>${TITLE_KEYS.map(([k, act, alt]) => `<span>${kc(k)}${alt ? `<i>/ ${alt}</i>` : ''} ${act}</span>`).join('')}</section>`;
 
 /** Seed record ribbon for one seed at one ascension (+ which other ascensions have records). */
 export function seedRibbon(seed, asc, draft = false) {
   const pb = getSeedBest(seed, asc);
   const all = getSeedBestAll(seed);
-  const other = Object.keys(all).filter((a) => Number(a) !== asc && all[a]?.runs > 0).map((a) => `A${a}${all[a].wins ? '✓' : ''}`).join(' ');
-  const who = `<b>${draft ? 'RECORDS FOR' : 'SEED BEST'} #${esc(seed || '?')} · A${asc}</b>`;
+  const other = Object.keys(all).filter((a) => Number(a) !== asc && all[a]?.runs > 0).map((a) => `${ascLabel(Number(a))}${all[a].wins ? '✓' : ''}`).join(' ');
+  const who = `<b>${draft ? 'RECORDS FOR' : 'SEED BEST'} #${esc(seed || '?')} · ${ascLabel(asc)}</b>`;
   const tail = other ? ` <i class="dim">· ALSO ${other}</i>` : '';
   if (!(pb?.runs > 0)) return `<div class="pb-ribbon dim">${pxIcon('star', 20)}${who} NO RECORD YET${tail}</div>`;
   const res = pb.wins > 0 ? `GRADE ${esc(pb.bestGrade ?? '-')} · ${pb.bestTurns ?? '-'} TURNS` : `${pb.runs} RUN${pb.runs > 1 ? 'S' : ''} · NO CLEAR YET`;
-  return `<div class="pb-ribbon">${pxIcon('star', 20)}${who} ${res} · BEST SPELL "${esc(pb.bestWord ?? '-')}" ${pb.bestDamage ?? 0}${Number.isInteger(pb.highestAscensionCleared) ? ` · A${pb.highestAscensionCleared} CLEARED` : ''}${tail}</div>`;
+  return `<div class="pb-ribbon">${pxIcon('star', 20)}${who} ${res} · BEST SPELL "${esc(pb.bestWord ?? '-')}" ${pb.bestDamage ?? 0}${Number.isInteger(pb.highestAscensionCleared) ? ` · ${ascLabel(pb.highestAscensionCleared)} CLEARED` : ''}${tail}</div>`;
 }
 
 export function renderTitle(state, flags) {
   const asc = state.ascension ?? 0;
-  const crownTo = loadRecords()?.global?.highestAscensionCleared ?? -1;
+  const crownTo = loadRecords()?.global?.highestAscensionCleared ?? null;
+  const curAsc = ascInfo(asc);
   const d = flags.seedDraft == null ? state.seed : normalizeSeed(flags.seedDraft).slice(0, 18);
   const pbHtml = seedRibbon(d, asc, d !== state.seed);
   return `<main class="screen title-screen">
@@ -43,9 +45,9 @@ export function renderTitle(state, flags) {
     </section>
     ${controlsRow()}
     <section class="panel asc-bar" aria-label="Ascension">
-      <span class="lbl">ASCENSION</span>
-      <div class="asc-btns">${ASCENSIONS.map((_, i) => `<button type="button" class="asc-btn ${i === asc ? 'on' : ''}" data-action="set-asc" data-asc="${i}" aria-pressed="${i === asc}">${i <= crownTo ? '<i class="crown"></i>' : ''}A${i}</button>`).join('')}</div>
-      <span class="asc-desc"><b>${ASCENSIONS[asc][0]}</b> ${esc(ASCENSIONS[asc][1])}${asc > 1 ? ' + all below' : ''}</span>
+      <span class="lbl">DIFFICULTY</span>
+      <div class="asc-btns">${ASC_DATA.map((a) => `<button type="button" class="asc-btn ${a.level < 0 ? 'story' : ''} ${a.level === asc ? 'on' : ''}" data-action="set-asc" data-asc="${a.level}" aria-pressed="${a.level === asc}">${crownTo !== null && a.level <= crownTo ? '<i class="crown"></i>' : ''}${ascLabel(a.level)}</button>`).join('')}</div>
+      <span class="asc-desc"><b>${esc(curAsc.title.toUpperCase())}</b> ${esc(curAsc.detail)}${asc > 1 ? ' + all below' : ''}</span>
     </section>
     <section class="seed-row">
       <label class="lbl" for="seed-input">SEED</label>

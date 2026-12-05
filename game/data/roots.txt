@@ -24,6 +24,7 @@ wad:nvd waddle:nv wade:vr wafer:n waffle:nv waft:nv wag:nvd wage:nvr wager:nv wa
 xenon:x xerox:nv xylem:x
 yacht:nv yak:nvd yam:n yank:nv yap:vd yard:n yarn:n yawn:nvr year:n yearly:x yearn:v yeast:n yell:nv yellow:nva yelp:nv yen:n yes:x yet:x yew:n yield:nv yodel:nvr yoga:x yogi:n yogurt:n yoke:nv yolk:n yonder:x you:x young:a your:x yours:x youth:n yowl:nv yucca:n yule:x
 zap:vd zeal:n zealot:n zebra:n zenith:n zephyr:n zero:nv zest:n zesty:a zigzag:nvd zinc:x zing:nvr zip:nvd zipper:nv zither:n zodiac:n zombie:n zone:nv zoo:n zoom:nv
+app:n avatar:n blog:nvd chatbot:n cyber:x emoji:n email:nv hashtag:n meme:n pixel:n playlist:n podcast:n selfie:n server:n spam:nvd streamer:n vlogger:n webcam:n website:n wifi:x youtuber:n
 be>been,being
 go>went,gone,goes,going
 do>did,done,does,doing

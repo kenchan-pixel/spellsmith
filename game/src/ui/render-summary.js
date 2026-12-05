@@ -3,7 +3,7 @@
  */
 
 import { getGradeTable } from './actions.js';
-import { esc, mem, wardenImg } from './html.js';
+import { ascLabel, esc, mem, wardenImg } from './html.js';
 import { relicIcon } from './icons.js';
 import { pxText } from './pixel-sprites.js';
 
@@ -37,7 +37,7 @@ export function renderSummary(state) {
   return `<main class="screen summary">
     <div class="sum-hero panel ${win ? 'win' : 'loss'}">
       <div><h1>${pxText(win ? 'VICTORY' : 'DEFEATED', 7)}</h1>
-        <p class="boss-sub">${win ? 'THE FORGE IS MASTERED' : `FELLED BY ${esc(state.boss?.name ?? 'THE WARDEN')}`} · SEED #${esc(state.seed)} · A${state.ascension ?? 0} · ${state.embers ?? 0} EMBERS LEFT</p>
+        <p class="boss-sub">${win ? 'THE FORGE IS MASTERED' : `FELLED BY ${esc(state.boss?.name ?? 'THE WARDEN')}`} · SEED #${esc(state.seed)} · ${ascLabel(state.ascension ?? 0)} · ${state.embers ?? 0} EMBERS LEFT${state.stats.sparksUsed ? ` · SPARKS ${state.stats.sparksUsed}` : ''}</p>
         <p class="dim">GRADE: ${g.text} (warden turns; elites excluded)</p>
         <div class="recs">${newRec(rec.isNewBestGrade, 'BEST GRADE')}${newRec(rec.isNewBestTurns, 'FASTEST RUN')}${newRec(rec.isNewBestWord, 'BEST SPELL')}${rec.saved === false ? '<span class="dim">RECORDS UNAVAILABLE — BROWSER STORAGE BLOCKED</span>' : ''}</div>
       </div>

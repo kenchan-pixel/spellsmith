@@ -134,6 +134,18 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
       commit(s, next);
       afterTurn(s, next);
     },
+    spark: (s) => {
+      const next = A.useSpark(s);
+      if (next.spark?.stage > (s.spark?.stage ?? 0)) audio.playDraft();
+      else if (next.feedback) fx.onInvalid(rootEl.querySelector('.anvil-panel'));
+      setState(next);
+    },
+    'spark-load': (s) => {
+      const next = A.loadSparkWord(s);
+      if (next === s) return;
+      audio.playSelect(0);
+      setState(next);
+    },
     'tut-skip': (s, f) => (finishTutorial(), setFlags({ ...f })),
     route: (s, f, t) => (audio.playDraft(), setState(A.chooseRouteNode(s, t.dataset.nodeId))),
     buy: (s, f, t) => {
@@ -291,7 +303,8 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
     if (phase === 'title') {
       // Let a focused menu button (e.g. DAILY) handle its own Enter activation.
       if (key === 'Enter') stop(), startRun();
-      else if (tag !== 'INPUT' && (key === 'ArrowLeft' || key === 'ArrowRight')) stop(), setAscension(Math.max(0, Math.min(5, (state.ascension ?? 0) + (key === 'ArrowRight' ? 1 : -1))));
+      else if (tag !== 'INPUT' && (key === 'ArrowLeft' || key === 'ArrowRight')) stop(), setAscension(Math.max(-1, Math.min(5, (state.ascension ?? 0) + (key === 'ArrowRight' ? 1 : -1))));
+      else if (tag !== 'INPUT' && key === '-') stop(), setAscension(-1);
       else if (tag !== 'INPUT' && /^[0-5]$/.test(key)) stop(), setAscension(Number(key));
       return;
     }
@@ -337,6 +350,10 @@ export function bindGameControls({ rootEl, getState, setState, getFlags, setFlag
     if (key === '0') {
       if (!state.reforgeMode && scrapInfo(state).allowed) stop(), CLICK['scrap-turn'](state);
       return;
+    }
+    if (key === '/' && !event.shiftKey) {
+      stop();
+      return (state.spark?.stage ?? 0) >= 1 ? CLICK['spark-load'](state) : CLICK.spark(state);
     }
     if (/^[1-9]$/.test(key)) return stop(), forgeResult(state, A.forgeTileByRackIndex(state, Number(key) - 1));
     if (/^[a-zA-Z]$/.test(key)) {
