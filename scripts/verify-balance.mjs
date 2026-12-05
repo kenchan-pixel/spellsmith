@@ -8,11 +8,12 @@ import { createBattleBag } from '../game/src/core/tile-bag.js';
 import { scaleEncounter } from '../game/src/data/ascension.js';
 import { BOSS_GAUNTLET, getBossTurnRules } from '../game/src/data/bosses.js';
 import { LETTER_POINTS, VOWELS } from '../game/src/data/letters.js';
-import { RELIC_CATALOG } from '../game/src/data/relics.js';
+import { RELIC_CATALOG, STARTER_RELIC_IDS } from '../game/src/data/relics.js';
 import { buildLexicon } from '../game/src/lexicon/lexicon.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
-const lexicon = buildLexicon(read('../game/data/words.txt').split('\n'), read('../game/data/roots.txt'));
+const enable = new Set(read('../game/data/words.txt').split(/\r?\n/).map((word) => word.trim().toUpperCase()));
+const lexicon = buildLexicon(enable, read('../game/data/roots.txt'));
 const wordsByLetters = new Map();
 for (const word of lexicon.words) {
   const key = [...word].sort().join('');
@@ -20,7 +21,7 @@ for (const word of lexicon.words) {
   wordsByLetters.get(key).push(word);
 }
 const damageValue = {
-  prefix_anvil: 2, suffix_forge: 3, heavy_metal: 6, longbow_seal: 7, vowel_spark: 5,
+  prefix_anvil: 8, suffix_forge: 3, heavy_metal: 6, longbow_seal: 7, vowel_spark: 5,
   twin_tongs: 5, grammarian_glass: 3, echo_rune: 8, pure_forge: 10, starmetal_core: 8,
   magnum_seal: 7, bookend_crest: 5, final_strike: 10, master_bellows: 2,
   ember_tongs: 7, quench_oil: 11, patient_crucible: 10, twin_runes: 4, alphabet_sigil: 4,
@@ -34,8 +35,12 @@ const worstRelic = (owned) => [...owned].sort((a, b) => rating(a) - rating(b))[0
 
 function verifyContract() {
   assert.equal(Object.keys(RELIC_CATALOG).length, 30);
-  for (const word of ['ACTIVE', 'SIMPLY', 'QUIZZES', 'DINGHY']) assert(lexicon.words.has(word));
-  for (const word of ['FINDED', 'SPENDED']) assert(!lexicon.words.has(word));
+  const examples = Object.values(RELIC_CATALOG).map(({ exampleWord }) => exampleWord);
+  for (const word of [...examples, 'ACTIVE', 'SIMPLY', 'QUIZZES', 'DINGHY', 'JIVED', 'CUMINS', 'QUARTZ']) {
+    assert(lexicon.words.has(word), word);
+  }
+  for (const word of ['FINDED', 'SPENDED', 'FULLLY', 'CRISISES', 'FORMATED', 'OUTFITED']) assert(!lexicon.words.has(word), word);
+  assert([...lexicon.words].every((word) => enable.has(word)));
   assert.deepEqual(lexicon.origins.get('FORGED'), { root: 'FORGE', inflected: true });
 
   const [iron, censor, , mirror, finale] = BOSS_GAUNTLET;
@@ -48,6 +53,8 @@ function verifyContract() {
   const dampened = evaluate(mirror, 3, 'LEVEL', ['mirror_die', 'echo_rune', 'ember_tongs'],
     { lastWordLength: 5 }, { turnsHeld: 1 });
   assert.equal(dampened.effectiveMult, 2);
+  assert.equal(dampened.rawMult, 6);
+  assert.deepEqual(dampened.multipliers.map(({ applied }) => applied), [true, false]);
   assert.equal(dampened.finalDamage, dampened.base + 10);
   assert.deepEqual(dampened.warnings.map(({ kind }) => kind), ['DAMPEN', 'MIRROR']);
   assert.equal(evaluate(mirror, 2, 'REST').reasonCode, 'LOCKED_TILE');
@@ -59,6 +66,18 @@ function verifyContract() {
   assert.equal(evaluate(censor, 2, 'RUST', ['obsidian_skull'], {}, { hexed: true }).effectiveMult, 1);
   const seer = evaluate(censor, 2, 'RUST', ['obsidian_skull', 'seer_eye'], {}, { hexed: true });
   assert(seer.pierced && seer.effectiveMult === 2);
+  assert(seer.shieldCountered);
+  for (const word of ['', 'BB', 'ZZZZZ', 'CASTS']) {
+    const result = evaluate(scaleEncounter(finale, 3), 1, word, ['seer_eye']);
+    assert.equal(result.turnRules.pierceMinLen, 5);
+    assert.equal(result.turnRules.shield, finale.baseShield + 2);
+    assert.equal(typeof result.reasonCode, 'string');
+  }
+  assert.equal(getBossTurnRules(scaleEncounter(censor, 3), 1).activeRuleBadge, '12 SHD');
+  assert.equal(getBossTurnRules(scaleEncounter(iron, 3), 4).nextTurnTitle, 'NEXT TURN: 8 SHD');
+  assert.deepEqual(game.getGradeTable({ ascension: 5 }), { total: 25, thresholds: [
+    { grade: 'S', maxTurns: 16 }, { grade: 'A', maxTurns: 21 }, { grade: 'B', maxTurns: 25 },
+  ] });
 
   const title = game.createRunState('CONTRACT', lexicon);
   for (let level = 0; level <= 5; level++) assert.equal(game.setRunAscension(title, level).ascension, level);
@@ -76,6 +95,30 @@ function verifyContract() {
   assert.deepEqual([...shuffledPlayed.hand].sort(byId), [...played.hand].sort(byId));
   assert.deepEqual(shuffledPlayed.draftOffers, played.draftOffers);
   assert.equal(JSON.stringify(battle.hand), before);
+  const lethal = { ...cast.next, boss: { ...cast.next.boss, hp: 1 } };
+  assert.deepEqual(game.predictKeptHazardTargets(lethal), []);
+  assert.deepEqual(game.predictKeptHazardTargets({ ...battle, turn: battle.boss.turns }), []);
+  const selected = cast.next.anvilRackIndices;
+  const reforge = game.toggleReforgeMode(cast.next);
+  assert.deepEqual(reforge.anvilRackIndices, []);
+  assert.deepEqual(game.toggleReforgeMode(reforge).anvilRackIndices, selected);
+  const swap = game.commitReforgeSwap(game.toggleReforgeCandidate(reforge, selected[0]));
+  assert.deepEqual(swap.anvilRackIndices, selected.slice(1));
+  assert.deepEqual(swap.hand.filter((_, i) => i !== selected[0]), cast.next.hand.filter((_, i) => i !== selected[0]));
+  assert.deepEqual(game.getScrapInfo(cast.next).discardIndices, selected);
+  assert(game.getScrapInfo(cast.next).allowed && !game.getScrapInfo(reforge).allowed);
+  const sparse = game.scrapTurnFallback({ ...battle, hand: Array(9).fill(null), bag: [null], discard: [] });
+  assert.equal(sparse.turn, 2);
+  assert(sparse.hand.every((tile) => tile === null));
+  const silenced = { ...battle, turn: 5, boss: { ...finale, hp: finale.maxHp, turnsUsed: 4, usedWords: [] },
+    relics: [RELIC_CATALOG.prefix_anvil], anvilRackIndices: [0, 1, 2],
+    hand: [...'ORE'].map((letter) => ({ ...battle.hand[0], letter, locked: false })).concat(Array(6).fill(null)) };
+  const blank = game.castForgedWord(game.castForgedWord(silenced));
+  assert.equal(blank.lastCastMeta.damage, 0);
+  assert.deepEqual(blank.stats.relicDamageBonus, {});
+  assert.equal(blank.boss.passive.label, 'EPILOGUE');
+  assert.match(blank.boss.passive.text, /1 used/);
+  assert(blank.boss.isFinalTurn);
   for (let i = 0; i < 4; i++) assert.deepEqual(buildRouteMap(battle, i), buildRouteMap(shuffled, i));
   assert.deepEqual(buildShop(battle, 0), buildShop(shuffled, 0));
   assert.equal(buildShop(game.setRunAscension(title, 2), 0).rerollCost, 18);
@@ -90,10 +133,18 @@ function verifyContract() {
   const purchase = peddler.shop.items.find(({ kind }) => kind === 'relic');
   const pending = game.buyShopItem(peddler, purchase.slotId);
   assert.equal(pending.pendingRelicReplace.id, purchase.relic.id);
+  assert.deepEqual(pending.pendingRelicSource, { source: 'shop', cost: purchase.cost, slotId: purchase.slotId });
   assert.equal(game.leaveShop(pending), pending);
-  assert.equal(game.resolveRelicReplace(pending, null).embers, pending.embers + 25);
+  for (const cancel of [null, '__cancel__']) {
+    const cancelled = game.resolveRelicReplace(pending, cancel);
+    assert.equal(cancelled.embers, peddler.embers);
+    assert.deepEqual(cancelled.shop, peddler.shop);
+  }
+  const reward = game.chooseDraftRelic({ ...battle, phase: 'draft', draftOffers: [purchase.relic], relics: owned }, purchase.relic.id);
+  assert.deepEqual(reward.pendingRelicSource, { source: 'reward', cost: 0 });
+  assert.equal(game.resolveRelicReplace(reward, null).embers, reward.embers + 25);
   const replaced = game.resolveRelicReplace(pending, owned[0].id);
-  assert.deepEqual(replaced.relics, [purchase.relic, ...owned.slice(1)]);
+  assert.deepEqual(replaced.relics, [{ ...purchase.relic, sellValue: game.relicSellValue(purchase.relic, replaced) }, ...owned.slice(1)]);
   assert.equal(replaced.embers, pending.embers + 15);
   assert.equal(game.sellOwnedRelic(replaced, owned[1].id).relics.length, 4);
   assert.deepEqual(game.rerollShop(peddler), game.rerollShop(peddler));
@@ -112,24 +163,60 @@ function verifyContract() {
   assert.equal(bag.filter(({ letter }) => letter === 'X').length, 2);
 
   let storage = null;
+  let writes = 0;
+  let privateMode = false;
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
-    getItem: () => storage, setItem: (_, value) => { storage = value; },
+    getItem: () => storage, setItem: (_, value) => {
+      if (privateMode) throw new Error('Storage denied');
+      storage = value;
+      writes++;
+    },
   } });
   try {
-    const summary = { ...played, phase: 'summary', outcome: 'victory', stats: { ...played.stats, grade: 'S' } };
-    const saved = recordCompletedRun(summary);
+    const victory = { ...lethal, actIndex: 4 };
+    const summary = game.castForgedWord(victory);
+    const saved = summary.summaryRecord;
+    assert.equal(summary.stats.damageDealt, 1);
+    assert.deepEqual(summary.stats.relicDamageBonus, {});
+    assert(saved.saved);
     assert(saved.isNewBestGrade && saved.isNewBestWord && saved.isNewBestTurns);
-    assert.deepEqual(recordCompletedRun({ ...summary }), saved);
+    assert.deepEqual(recordCompletedRun(summary), saved);
+    assert(!recordCompletedRun({ ...summary }).saved);
+    assert(!game.castForgedWord({ ...victory, isMock: true }).summaryRecord.saved);
+    assert.equal(writes, 1);
     assert.equal(getSeedBest('contract').wins, 1);
     assert.equal(loadRecords().global.topSpells[0].word, cast.preview.analysis.word);
     assert.equal(loadRecords().global.totalVictories, 1);
+    assert(!game.castForgedWord(victory).summaryRecord.isNewBestGrade);
+    assert.equal(getSeedBest('contract').wins, 2);
+    assert(game.castForgedWord({ ...victory, ascension: 5 }).summaryRecord.isNewBestGrade);
+    assert.equal(getSeedBest('contract', 5).wins, 1);
+    assert.equal(getSeedBest('contract').wins, 2);
+    privateMode = true;
+    const failed = game.castForgedWord({ ...victory, seed: 'PRIVATE' }).summaryRecord;
+    assert(!failed.saved && !failed.isNewBestGrade && !failed.isNewBestTurns && !failed.isNewBestWord);
+    storage = JSON.stringify({ ...loadRecords(), bySeed: { CONTRACT: { runs: 'oops' } } });
+    assert.deepEqual(loadRecords().bySeed, {});
+    assert.equal(loadRecords().global.totalVictories, 0);
+    const data = loadRecords();
+    const entry = saved.seedRecord;
+    for (let i = 0; i < 200; i++) data.bySeed[`LRU-${i}|A0`] = entry;
+    storage = JSON.stringify(data);
+    privateMode = false;
+    game.castForgedWord({ ...victory, seed: 'LRU-0' });
+    for (let i = 0; i < 21; i++) game.castForgedWord({ ...victory, seed: `NEW-${i}` });
+    const capped = loadRecords();
+    assert.equal(Object.keys(capped.bySeed).length, 200);
+    assert.equal(capped.global.recentRuns.length, 20);
+    assert.equal(capped.global.topSpells.length, 10);
+    assert(getSeedBest('LRU-0') && !getSeedBest('LRU-1'));
   } finally {
     delete globalThis.localStorage;
   }
 }
 
 function greedyCast(state) {
-  const rack = state.hand.map((tile, i) => ({ tile, i })).filter(({ tile }) => !tile.locked)
+  const rack = state.hand.map((tile, i) => ({ tile, i })).filter(({ tile }) => tile && !tile.locked)
     .sort((a, b) => a.tile.letter.localeCompare(b.tile.letter));
   const seen = new Set();
   let best = null;
@@ -156,6 +243,10 @@ function fightTurn(state) {
   assert.equal(state.hand.length, 9);
   assert(state.hand.every((tile) => tile && tile.locked === rules.lockedLetters.includes(tile.letter)));
   assert(state.hand.filter((tile) => !tile.locked && VOWELS.has(tile.letter)).length >= 2, 'unlocked vowel floor');
+  assert(state.hand.filter((tile) => VOWELS.has(tile.letter)).length >= 3, 'total vowel floor');
+  assert(state.hand.every((tile) => Number.isInteger(tile.turnsHeld) && tile.turnsHeld >= 0), 'non-negative tile age');
+  const tileIds = [...state.hand, ...state.bag, ...state.discard].map(({ id }) => id);
+  assert.equal(new Set(tileIds).size, tileIds.length, 'each tile is in exactly one zone');
   assert(!state.hand.some(({ letter }) => letter === 'Q') || state.hand.some(({ letter }) => letter === 'U'), 'Q/U pair');
   let best = greedyCast(state);
   const required = Math.ceil(state.boss.hp / (state.boss.turns - state.turn + 1));
@@ -184,25 +275,33 @@ function fightTurn(state) {
   return cast;
 }
 
-function advance(state, visits) {
+const increment = (counts, key) => { counts[key] = (counts[key] ?? 0) + 1; };
+
+function advance(state, visits, boons, starter) {
   if (state.pendingRelicReplace) {
     const worst = worstRelic(state.relics);
     return game.resolveRelicReplace(state, rating(state.pendingRelicReplace) > rating(worst) ? worst.id : null);
   }
   switch (state.phase) {
-    case 'draft':
+    case 'draft': {
       assert.equal(state.draftOffers.length, 3);
       assert(state.draftOffers.filter(({ rarity }) => rarity === 'legendary').length <= 1);
       assert(state.draftOffers.some(({ kind }) => kind !== 'mult'));
       if (state.boss?.isElite) assert(state.draftOffers.some(({ rarity }) => rarity !== 'common'));
-      return game.chooseDraftRelic(state, bestRelic(state.draftOffers).id);
+      if (!state.boss) return game.chooseDraftRelic(state, starter ?? bestRelic(state.draftOffers).id);
+      const rng = scopedRng(state, `bot-draft:${state.boss.id}:${state.actIndex}`);
+      const pick = rng.int(10) === 0 ? state.draftOffers[rng.int(state.draftOffers.length)] : bestRelic(state.draftOffers);
+      return game.chooseDraftRelic(state, pick.id);
+    }
     case 'map': {
-      const choices = Object.fromEntries(state.routeMap.choices.map((node) => [node.kind, node]));
       const recentFight = state.bossRecords.at(-1);
       const strong = recentFight.turnsUsed <= (state.actIndex < 2 ? 2 : 3) && rating(bestRelic(state.relics)) >= 8;
-      const node = (strong && choices.elite) || (state.relics.length === 5 && choices.shrine)
-        || (state.embers >= 50 && choices.shop) || choices.rest || choices.shrine;
-      visits[node.kind] = (visits[node.kind] ?? 0) + 1;
+      const weights = { elite: strong ? 5 : 1, shop: state.embers >= 50 ? 5 : 2,
+        rest: 5, shrine: state.relics.length === 5 ? 5 : 3 };
+      const options = state.routeMap.choices.flatMap((node) => Array(weights[node.kind]).fill(node));
+      const rng = scopedRng(state, `bot-route:${state.actIndex}`);
+      const node = options[rng.int(options.length)];
+      increment(visits, node.kind);
       return game.chooseRouteNode(state, node.id);
     }
     case 'shop': {
@@ -212,8 +311,16 @@ function advance(state, visits) {
       const gild = state.shop.items.find((item) => item.kind === 'gild' && !item.sold && item.cost <= state.embers);
       return gild ? game.buyShopItem(state, gild.slotId) : game.leaveShop(state);
     }
-    case 'rest':
-      return game.chooseRestOption(state, 'bellows');
+    case 'rest': {
+      const rng = scopedRng(state, `bot-rest:${state.actIndex}`);
+      const options = state.rest.options;
+      const preferred = rng.int(10);
+      const temper = options.filter(({ id }) => id === 'temper');
+      const option = preferred < 4 ? options.find(({ id }) => id === 'bellows')
+        : preferred < 8 ? temper[rng.int(temper.length)] : options.find(({ id }) => id === 'embers');
+      increment(boons, option.id);
+      return game.chooseRestOption(state, option.letter ? `${option.id}:${option.letter}` : option.id);
+    }
     case 'shrine': {
       const worst = worstRelic(state.relics.filter(({ rarity }) => rarity !== 'legendary'));
       return game.chooseShrineOption(state, worst && rating(worst) <= 4 ? `transmute:${worst.id}` : 'gold_vein');
@@ -225,21 +332,41 @@ function advance(state, visits) {
   }
 }
 
-function simulate(ascension, count, prefix) {
+function simulate(ascension, count, prefix, starter = null) {
   let wins = 0;
   let turns = 0;
   let winningTurns = 0;
   const grades = { S: 0, A: 0, B: 0, C: 0, F: 0 };
   const visits = {};
+  const boons = {};
   const defeats = {};
+  const relics = Object.fromEntries(Object.keys(RELIC_CATALOG).map((id) => [id, {
+    opportunities: 0, triggers: 0, hpRemoved: 0, hpWhileOwned: 0,
+  }]));
   for (let seed = 1; seed <= count; seed++) {
     let state = game.enterStarterDraft(game.createRunState(`${prefix}-${seed}`, lexicon, ascension));
     try {
       for (let i = 0; state.phase !== 'summary'; i++) {
-        const next = advance(state, visits);
+        const next = advance(state, visits, boons, starter);
         assert(i < 150 && next !== state, `No progress at ${state.phase}`);
         assert(next.relics.length <= 5 && next.embers >= 0);
         assert.equal(new Set(next.relics.map(({ id }) => id)).size, next.relics.length);
+        assert(next.relics.every((relic) => relic.sellValue === game.relicSellValue(relic, next)));
+        if (state.phase === 'battle') {
+          const hpRemoved = next.stats.damageDealt - state.stats.damageDealt;
+          let credited = 0;
+          for (const { id } of state.relics) {
+            const impact = relics[id];
+            const hp = (next.stats.relicDamageBonus[id] ?? 0) - (state.stats.relicDamageBonus[id] ?? 0);
+            const procs = (next.stats.relicTriggers[id] ?? 0) - (state.stats.relicTriggers[id] ?? 0);
+            impact.opportunities++;
+            impact.triggers += procs;
+            impact.hpRemoved += hp;
+            impact.hpWhileOwned += hpRemoved;
+            credited += hp;
+          }
+          assert(credited <= hpRemoved, 'relic attribution cannot exceed HP removed');
+        }
         state = next;
       }
     } catch (error) {
@@ -256,12 +383,12 @@ function simulate(ascension, count, prefix) {
       wins++;
       winningTurns += wardenTurns;
     } else {
-      defeats[state.boss.id] = (defeats[state.boss.id] ?? 0) + 1;
+      increment(defeats, state.boss.id);
     }
   }
   return {
-    ascension, seeds: count, wins, winRate: wins / count, avgWardenTurns: turns / count,
-    avgWinningWardenTurns: wins ? winningTurns / wins : null, grades, visits, defeats,
+    ascension, starter, seeds: count, wins, winRate: wins / count, avgWardenTurns: turns / count,
+    avgWinningWardenTurns: wins ? winningTurns / wins : null, grades, visits, boons, defeats, relics,
   };
 }
 
@@ -269,4 +396,25 @@ const count = Number(process.argv[2] ?? 120);
 assert(Number.isInteger(count) && count > 0);
 const prefix = process.argv[3] ?? 'BALANCE';
 verifyContract();
-for (const level of [0, 5]) console.log(JSON.stringify(simulate(level, count, prefix)));
+console.log(JSON.stringify({ validWords: lexicon.words.size, suite: 'engine contract passed' }));
+const mode = process.argv[4] ?? 'endpoints';
+assert(['endpoints', 'ladder', 'starters'].includes(mode));
+const levels = mode === 'ladder' ? [0, 1, 2, 3, 4, 5] : [0, 5];
+for (const level of levels) {
+  const starters = mode === 'starters' ? STARTER_RELIC_IDS : [null];
+  for (const starter of starters) {
+    const { relics, ...report } = simulate(level, count, prefix, starter);
+    console.log(JSON.stringify(report));
+    if (mode === 'starters') continue;
+    console.log(JSON.stringify({ ascension: level, perRelic: Object.entries(relics).map(([id, impact]) => {
+      const { opportunities, triggers, hpRemoved, hpWhileOwned } = impact;
+      const triggerRate = opportunities ? triggers / opportunities : null;
+      const damageShare = hpWhileOwned ? hpRemoved / hpWhileOwned : null;
+      const flags = [];
+      if (!opportunities) flags.push('NO_SAMPLE');
+      if (triggerRate !== null && triggerRate < 0.02) flags.push('LOW_TRIGGER');
+      if (damageShare > 0.25) flags.push('HIGH_DAMAGE_SHARE');
+      return { id, ...impact, triggerRate, damageShare, flags };
+    }) }));
+  }
+}

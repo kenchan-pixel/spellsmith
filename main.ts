@@ -11,10 +11,11 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
 
@@ -45,6 +46,13 @@ function clearTargetEntry(targetPath: string): void {
   }
 }
 
+function physicalPath(path: string): string {
+  if (existsSync(path)) return realpathSync(path);
+  const parent = dirname(path);
+  if (parent === path) throw new Error(`Output filesystem root is unavailable: ${path}`);
+  return join(physicalPath(parent), basename(path));
+}
+
 function copyDirectoryClean(srcDir: string, dstDir: string): void {
   mkdirSync(dstDir, { recursive: true, mode: 0o755 });
   chmodSync(dstDir, 0o755);
@@ -73,26 +81,25 @@ function copyDirectoryClean(srcDir: string, dstDir: string): void {
 }
 
 function runSubmissionPackager(): void {
-  const outputRoot = resolve(OUTPUT_DIR);
-  const sourceRoots = [resolve(REPO_ROOT, 'game'), resolve(REPO_ROOT, 'screenshots')];
-  const overlaps = (a: string, b: string) => {
+  const outputRoot = physicalPath(resolve(OUTPUT_DIR));
+  const repoRoot = realpathSync(REPO_ROOT);
+  const contains = (a: string, b: string) => {
     const rel = relative(a, b);
-    return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+    return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
   };
-  // Refuse an output dir that is, contains, or sits inside a source tree: clearing it would delete the sources.
-  if (resolve(REPO_ROOT) === outputRoot || sourceRoots.some((src) => overlaps(src, outputRoot) || overlaps(outputRoot, src))) {
-    console.error(`SPELLSMITH packaging refused: MAKEFUN_OUTPUT_DIR (${outputRoot}) overlaps the repository's game/ or screenshots/.`);
+  const overlapsRepo = (path: string) => contains(repoRoot, path) || contains(path, repoRoot);
+  const targets = ['game', 'screenshots', 'dossier.json'].map((entry) => join(outputRoot, entry));
+  if (overlapsRepo(outputRoot) || targets.some((target) => overlapsRepo(physicalPath(target)))) {
+    console.error(`SPELLSMITH packaging refused: MAKEFUN_OUTPUT_DIR (${outputRoot}) overlaps the repository.`);
     process.exitCode = 1;
     return;
   }
 
-  ensureOutputDirectory(OUTPUT_DIR);
+  ensureOutputDirectory(outputRoot);
 
   const srcGame = join(REPO_ROOT, 'game');
-  const dstGame = join(OUTPUT_DIR, 'game');
+  const [dstGame, dstShots, dstDossier] = targets;
   const srcShots = join(REPO_ROOT, 'screenshots');
-  const dstShots = join(OUTPUT_DIR, 'screenshots');
-  const dstDossier = join(OUTPUT_DIR, 'dossier.json');
 
   clearTargetEntry(dstGame);
   clearTargetEntry(dstShots);
@@ -108,7 +115,7 @@ function runSubmissionPackager(): void {
   }
 
   try {
-    const dossierBytes = buildDossier(OUTPUT_DIR, GATE_CAPS);
+    const dossierBytes = buildDossier(outputRoot, GATE_CAPS);
     writeFileSync(dstDossier, dossierBytes, { mode: 0o644 });
     chmodSync(dstDossier, 0o644);
   } catch (err) {

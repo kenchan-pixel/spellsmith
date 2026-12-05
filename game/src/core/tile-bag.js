@@ -32,7 +32,7 @@ export function createBattleBag(rng, bagMods = { letterBonus: {}, extraLetters: 
 
 function recycleDiscardIntoBag(bag, discard, rng) {
   if (discard.length === 0) return;
-  const cleaned = discard.splice(0, discard.length).map((t) => ({
+  const cleaned = discard.splice(0, discard.length).filter(Boolean).map((t) => ({
     ...t,
     rusted: false,
     hexed: false,
@@ -65,17 +65,19 @@ function countHandMetrics(hand, lockSet) {
 }
 
 /**
- * Refill all `null` slots in `hand` up to HAND_SIZE while enforcing vowel floor (3-5),
- * unlocked vowel guarantee (>=2), duplicate copy caps, rare cap (<=2), and Q-needs-U rule.
+ * Normal draws aim for 3–5 vowels. An extra vowel can satisfy the two-unlocked
+ * floor or a retained Q's U pairing, and extra vowels can carry over after locks
+ * lift. Exhausted pools relax draw preferences before leaving a slot empty.
+ * Reforge restricts drawing to the selected slots, so other tiles always stay put.
  */
-export function refillHandBalanced(hand, bag, discard, rng, nextTurnLocks = [], avoidLetters = null) {
+export function refillHandBalanced(hand, bag, discard, rng, nextTurnLocks = [], avoidLetters = null, refillIndices = null) {
   const nextHand = hand.map((tile) => (tile ? { ...tile, justDrawn: false } : null));
   while (nextHand.length < HAND_SIZE) nextHand.push(null);
 
   const lockSet = new Set(nextTurnLocks);
   const emptyIndices = [];
   for (let i = 0; i < HAND_SIZE; i++) {
-    if (!nextHand[i]) emptyIndices.push(i);
+    if (!nextHand[i] && (!refillIndices || refillIndices.includes(i))) emptyIndices.push(i);
   }
   // Long carryovers can leave too few empty slots after a new lock.
   const current = countHandMetrics(nextHand, lockSet);
@@ -84,7 +86,7 @@ export function refillHandBalanced(hand, bag, discard, rng, nextTurnLocks = [], 
   const neededSlots = Math.max(3 - current.vowels,
     needUnlocked + Number(needPair && (lockSet.has('U') || needUnlocked === 0)));
   const shortage = neededSlots - emptyIndices.length;
-  if (shortage > 0) {
+  if (shortage > 0 && !refillIndices) {
     const candidates = nextHand.filter((tile) => tile && (!VOWELS.has(tile.letter) || lockSet.has(tile.letter)))
       .sort((a, b) => Number(VOWELS.has(a.letter)) - Number(VOWELS.has(b.letter))
         || Number(lockSet.has(b.letter)) - Number(lockSet.has(a.letter)) || (a.id < b.id ? -1 : 1));
@@ -132,7 +134,7 @@ export function refillHandBalanced(hand, bag, discard, rng, nextTurnLocks = [], 
     ];
     for (const [enforceAvoid, enforceCaps] of passes) {
       for (let i = 0; i < bag.length; i++) {
-        if (canAccept(bag[i], slotsLeft, enforceAvoid, enforceCaps)) return i;
+        if (bag[i] && canAccept(bag[i], slotsLeft, enforceAvoid, enforceCaps)) return i;
       }
     }
     return -1;
@@ -149,7 +151,7 @@ export function refillHandBalanced(hand, bag, discard, rng, nextTurnLocks = [], 
       idx = findMatchingIndex(slotsLeft);
     }
     if (idx === -1) {
-      idx = bag.length > 0 ? 0 : -1;
+      idx = bag.findIndex(Boolean);
     }
     if (idx === -1) break;
 
@@ -183,5 +185,6 @@ export function reforgeTilesBalanced(hand, selectedIndices, bag, discard, rng, n
     nextHand[idx] = null;
   }
 
-  return refillHandBalanced(nextHand, bag, discard, rng, nextTurnLocks, avoidLetters);
+  const drawn = refillHandBalanced(nextHand, bag, discard, rng, nextTurnLocks, avoidLetters, selectedIndices);
+  return drawn.map((tile, i) => selectedIndices.includes(i) ? tile : hand[i] ?? null);
 }

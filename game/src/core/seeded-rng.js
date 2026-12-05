@@ -7,7 +7,8 @@ export function normalizeSeed(raw) {
   const cleaned = String(raw ?? '')
     .trim()
     .toUpperCase()
-    .replace(/[^A-Z0-9-]/g, '');
+    .replace(/[^A-Z0-9-]/g, '')
+    .slice(0, 18);
   return cleaned || 'FORGE-4821';
 }
 
