@@ -7,7 +7,8 @@ const recordedRuns = new WeakMap();
 const MAX_SEEDS = 200;
 const MAX_SPELLS = 10;
 const MAX_RUNS = 20;
-const seedKey = (seed, ascension) => `${normalizeSeed(seed)}|A${ascension}`;
+// '|K1' = starter-kit ruleset: seed bests from the old single fixed starter trio stay stored but no longer count.
+const seedKey = (seed, ascension) => `${normalizeSeed(seed)}|A${ascension}|K1`;
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const count = (value) => Number.isSafeInteger(value) && value >= 0;
 const level = (value) => Number.isSafeInteger(value) && value >= -1 && value <= 5;
@@ -37,13 +38,13 @@ export function loadRecords() {
       || !Array.isArray(global.topSpells) || !global.topSpells.every(validSpell)
       || !Array.isArray(global.recentRuns) || !global.recentRuns.every(validRun)) return emptyRecords();
     const entries = Object.entries(data.bySeed);
-    if (!entries.every(([key, best]) => (/^[A-Z0-9-]{1,18}\|A(?:-1|[0-5])$/.test(key) || seed(key)) && validBest(best))) {
+    if (!entries.every(([key, best]) => (/^[A-Z0-9-]{1,18}\|A(?:-1|[0-5])(?:\|K1)?$/.test(key) || seed(key)) && validBest(best))) {
       return emptyRecords();
     }
-    // Legacy entries combined ascensions. Keep the aggregate under its recorded highest clear.
+    // Legacy entries combined ascensions. Keep the aggregate under its recorded highest clear (pre-kit key, so it is kept but not shown as a K1 best).
     const bySeed = new Map();
     for (const [key, best] of entries) {
-      if (seed(key)) bySeed.set(seedKey(key, best.highestAscensionCleared ?? 0), best);
+      if (seed(key)) bySeed.set(`${normalizeSeed(key)}|A${best.highestAscensionCleared ?? 0}`, best);
     }
     for (const [key, best] of entries) {
       if (!seed(key)) bySeed.set(key, best);

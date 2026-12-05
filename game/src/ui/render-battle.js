@@ -56,7 +56,7 @@ function renderArena(state, ev) {
 const fx2 = (n) => +Number(n).toFixed(2);
 /** One entry per multiplier relic: applied factor + HEX/CAP tag. */
 function multTag(m, ev) {
-  if (ev.hexSuppressed) return { cls: 'hexed', pill: `×${m.factor} HEX`, text: `<s>×${m.factor}</s> ${esc(m.name)} HEXED` };
+  if (ev.hexSuppressed) return { cls: 'hexed', pill: `×${m.factor} HEX`, text: `<s>×${m.factor}</s> ${esc(m.name)} HEXED`, tip: `×${m.factor} ${esc(m.name)} HEXED (suppressed)` };
   const af = fx2(m.appliedFactor ?? m.factor);
   if (af < m.factor) return { cls: 'capped', pill: `×${af} CAP`, text: `×${af} (was ×${m.factor}) ${esc(m.name)} CAP` };
   return { cls: 'lit', pill: `×${m.factor}`, text: `×${m.factor} ${esc(m.name)}` };
@@ -140,7 +140,7 @@ function renderAnvil(state, ev, pred, rc) {
     for (const a of ev.additives) p.push(`<span class="f add" title="+${a.amount} ${esc(a.name)}">+${a.amount} ${esc(a.name)}</span>`);
     for (const m of ev.multipliers) {
       const t = multTag(m, ev);
-      p.push(`<span class="f ${t.cls === 'lit' ? 'mult' : t.cls}" title="${t.text}">${t.text}</span>`);
+      p.push(`<span class="f ${t.cls === 'lit' ? 'mult' : t.cls}" title="${t.tip ?? t.text}">${t.text}</span>`);
     }
     const mods = ev.bossModifiers ?? [];
     for (const w of mods) p.push(`<span class="f warn" title="${esc(w.text ?? '')}">${esc(w.text ?? '')}</span>`);

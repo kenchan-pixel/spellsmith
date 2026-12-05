@@ -384,6 +384,8 @@ function verifyContract() {
     const entry = saved.seedRecord;
     for (let i = 0; i < 200; i++) data.bySeed[`LRU-${i}|A0`] = entry;
     storage = JSON.stringify(data);
+    // Pre-kit seed bests ('SEED|A0') stay stored but are not today's starter-kit (|K1) best.
+    assert(loadRecords().bySeed['LRU-5|A0'] && !getSeedBest('LRU-5'));
     privateMode = false;
     game.castForgedWord({ ...victory, seed: 'LRU-0' });
     for (let i = 0; i < 21; i++) game.castForgedWord({ ...victory, seed: `NEW-${i}` });
