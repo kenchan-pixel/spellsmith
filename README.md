@@ -37,21 +37,23 @@ Then open `http://127.0.0.1:4173/` (or jump straight to a deterministic run seed
 
 | Input | Action |
 |---|---|
-| `A–Z` / `1–9` / Click tile | Forge letter onto Spell Anvil (or click Anvil tile to return) |
-| `Backspace` / `Esc` | Remove last tile / Clear Spell Anvil (or exit Reforge mode) |
+| `A–Z` / `1–9` / Click tile | Forge letter onto Spell Anvil (or click Anvil tile to return); `1–N` picks options on menu screens |
+| `Backspace` / `Esc` | Remove last tile / Clear Spell Anvil (or cancel Reforge, restoring the anvil; close dialogs) |
 | `Space` | Shuffle Forge Hand order |
-| `Tab` / Right-click tile | Toggle Reforge mode & mark tiles to swap |
+| `Tab` / Right-click tile | Toggle Reforge mode & mark tiles to swap (Tab moves focus normally when a button is focused) |
 | `Enter` | Cast Spell (or confirm Reforge / confirm 0-DMG cast — press again, holding the key does not confirm) |
-| `0` | Scrap turn (only when Reforge is spent or no word is possible) |
-| `?` | Toggle Codex & Relic Guide |
+| `0` | Scrap turn (costs 1 turn; only when Reforge is spent or no word is possible) |
+| `← → ↑ ↓` | Move focus between cards on route / shop / Hearth / Shrine screens |
+| `R` / `L` or `Esc` | Peddler: reroll / leave |
+| `?` | Toggle Codex (rules, all 30 relics, Wardens, records, replay tutorial) |
 
 ## Submission Packager
 
 ```bash
-MAKEFUN_OUTPUT_DIR=./out node main.ts
+MAKEFUN_OUTPUT_DIR=/tmp/spellsmith-out node main.ts
 ```
 
-Deterministic packager writing `game/`, `screenshots/`, and canonical `dossier.json` into `MAKEFUN_OUTPUT_DIR` (defaults to `/output`).
+Deterministic packager writing `game/`, `screenshots/`, and canonical `dossier.json` into `MAKEFUN_OUTPUT_DIR` (defaults to `/output`). The output directory must be outside the repository; the packager refuses paths that resolve back into it.
 
 For a headless balance check, run `node scripts/verify-balance.mjs`.
 

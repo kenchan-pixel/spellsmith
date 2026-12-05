@@ -3,6 +3,7 @@
  */
 
 import { BOSS_GAUNTLET } from '../data/bosses.js';
+import { ELITES } from '../data/elites.js';
 import { RELIC_CATALOG } from '../data/relics.js';
 import { getLexiconCount } from '../lexicon/lexicon.js';
 import { evaluateCurrentAnvil, getGradeTable, getScrapInfo, getSeedBest, hasAnyPlayableWord, loadRecords, predictKeptHazardTargets, recordCompletedRun } from './actions.js';
@@ -385,7 +386,7 @@ function renderSummary(state) {
   const g = gradeInfo(state);
   mem.say = `${win ? 'Victory' : 'Defeated'}. Grade ${grade}. ${state.stats.totalTurnsUsed} of ${g.total} warden turns.`;
   const newRec = (on, label) => (on ? `<span class="new-rec">★ NEW ${label}</span>` : '');
-  const ledger = state.bossRecords.map((r) => `<div class="ledger-row"><img class="mini-w" alt="" src="${spriteURL(r.spriteId ?? (r.isElite ? 'elite' : BOSS_GAUNTLET.find((b) => b.name === r.name)?.id), r.paletteVariant)}"><span>${r.status === 'DEFEATED' ? '<em class="c-pierce">✓</em>' : '<em class="c-hp">✕</em>'} ${r.roman ?? ''}. ${esc(r.name)}${r.isElite ? ' <em class="c-gold">ELITE</em>' : ''} <i class="dim">${r.turnsUsed}/${r.maxTurns}T</i></span><b>"${esc(r.killingWord)}" · ${r.killingDamage}</b></div>`).join('');
+  const ledger = state.bossRecords.map((r) => `<div class="ledger-row"><img class="mini-w" alt="" src="${spriteURL(r.spriteId ?? (r.isElite ? 'elite' : BOSS_GAUNTLET.find((b) => b.name === r.name)?.id), r.paletteVariant ?? (r.isElite ? ELITES.find((e) => e.name === r.name)?.paletteVariant : undefined))}"><span>${r.status === 'DEFEATED' ? '<em class="c-pierce">✓</em>' : '<em class="c-hp">✕</em>'} ${r.roman ?? ''}. ${esc(r.name)}${r.isElite ? ' <em class="c-gold">ELITE</em>' : ''} <i class="dim">${r.turnsUsed}/${r.maxTurns}T</i></span><b>"${esc(r.killingWord)}" · ${r.killingDamage}</b></div>`).join('');
   const build = state.relics.map((r) => {
     const n = state.stats.relicTriggers?.[r.id] ?? 0;
     const b = state.stats.relicDamageBonus?.[r.id] ?? 0;
