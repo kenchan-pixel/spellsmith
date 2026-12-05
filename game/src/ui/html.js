@@ -14,7 +14,7 @@ export const sellValue = (r) => r.sellValue ?? relicSellValue(r);
 export const wardenImg = (b, cls = 'mini-w') => `<img class="${cls}" alt="" src="${spriteURL(spriteIdOf(b), b?.paletteVariant)}">`;
 
 /** View memory that survives full re-renders (encounter counter, HP trail, focus/modal tracking, live-region text). */
-export const mem = { phaseKey: '', turnKey: '', anvilLen: 0, hpKey: '', hp: 0, phase: '', enc: 0, live: '', modal: '', trigger: '', hint: null };
+export const mem = { phaseKey: '', turnKey: '', anvilLen: 0, hpKey: '', hp: 0, phase: '', enc: 0, live: '', modal: '', trigger: '', hint: null, sparkKey: '' };
 /** Accessible + tooltip text for a relic: full rule and worked example. */
 const relicTip = (r) => `${r.name} — ${r.ruleShort}${r.exampleWord ? ` · e.g. ${r.exampleWord}${r.exampleNote ? `: ${r.exampleNote}` : ''}` : ''}`;
 export const tipAttr = (r) => `tabindex="0" data-tip="${esc(relicTip(r))}" aria-label="${esc(relicTip(r))}"`;

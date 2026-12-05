@@ -133,6 +133,41 @@ function verifyContract() {
   const sparkCast = game.castForgedWord(loaded);
   assert.equal(sparkCast.spark.stage, 0);
   assert.equal(sparkCast.stats.sparksUsed, 1);
+  const mkTile = (letter, id, extra = {}) => ({
+    id: `test_${id}_${letter}`, letter, basePoints: LETTER_POINTS[letter], bonusPoints: 0,
+    rusted: false, hexed: false, locked: false, turnsHeld: 0, justDrawn: false, ...extra,
+  });
+  const seerCraneHand = [
+    mkTile('C', 0, { rusted: true }), mkTile('C', 1, { hexed: true }),
+    mkTile('R', 2), mkTile('A', 3), mkTile('N', 4), mkTile('E', 5),
+    null, null, null,
+  ];
+  const seerCraneState = {
+    ...storyBattle, turn: 1, anvilRackIndices: [],
+    boss: { ...storyBattle.boss, hp: 20, maxHp: 20 },
+    relics: [RELIC_CATALOG.seer_eye, RELIC_CATALOG.pure_forge],
+    hand: seerCraneHand,
+  };
+  const forgedCrane = ['C', 'R', 'A', 'N', 'E'].reduce(game.forgeTileByLetter, seerCraneState);
+  assert.deepEqual(forgedCrane.anvilRackIndices, [1, 2, 3, 4, 5]);
+  assert.equal(game.evaluateCurrentAnvil(forgedCrane).finalDamage, 22);
+  const sparkCrane = game.useSpark(seerCraneState);
+  assert.equal(sparkCrane.spark.pick.word, 'CRANE');
+  assert.deepEqual(sparkCrane.spark.pick.indices, [1, 2, 3, 4, 5]);
+  assert.equal(sparkCrane.spark.pick.damage, 22);
+  assert.equal(sparkCrane.spark.pick.lethal, true);
+  const storyReaver = scaleEncounter(eliteAtCrossroads(ELITES.find(({ id }) => id === 'hex_weaver'), 2), -1);
+  const silenceState = {
+    ...storyBattle, turn: 3, anvilRackIndices: [], boss: storyReaver,
+    relics: [RELIC_CATALOG.seer_eye],
+    hand: [mkTile('W', 10), mkTile('O', 11), mkTile('R', 12), mkTile('D', 13), null, null, null, null, null],
+  };
+  const silenceInsight = game.getRackInsight(silenceState);
+  assert(silenceInsight.count >= 1 && silenceInsight.longest === 4 && silenceInsight.pierceCount === 0);
+  const silenceSpark = game.useSpark(silenceState);
+  assert.equal(silenceSpark.spark.stage, 0);
+  assert.equal(silenceSpark.spark.left, silenceState.spark.left);
+  assert.match(silenceSpark.feedback?.text ?? '', /NO DAMAGING COMMON WORD/);
   const draft = game.enterStarterDraft(title);
   const battle = game.chooseDraftRelic(draft, 'pure_forge');
   const shuffled = game.shuffleRackOrder(battle);

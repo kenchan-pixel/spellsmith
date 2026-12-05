@@ -19,7 +19,7 @@ const controlsRow = () => `<section class="ctl-row" aria-label="Controls"><b>CON
 export function seedRibbon(seed, asc, draft = false) {
   const pb = getSeedBest(seed, asc);
   const all = getSeedBestAll(seed);
-  const other = Object.keys(all).filter((a) => Number(a) !== asc && all[a]?.runs > 0).map((a) => `${ascLabel(Number(a))}${all[a].wins ? '✓' : ''}`).join(' ');
+  const other = Object.keys(all).sort((a, b) => Number(a) - Number(b)).filter((a) => Number(a) !== asc && all[a]?.runs > 0).map((a) => `${ascLabel(Number(a))}${all[a].wins ? '✓' : ''}`).join(' ');
   const who = `<b>${draft ? 'RECORDS FOR' : 'SEED BEST'} #${esc(seed || '?')} · ${ascLabel(asc)}</b>`;
   const tail = other ? ` <i class="dim">· ALSO ${other}</i>` : '';
   if (!(pb?.runs > 0)) return `<div class="pb-ribbon dim">${pxIcon('star', 20)}${who} NO RECORD YET${tail}</div>`;

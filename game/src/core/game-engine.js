@@ -304,8 +304,9 @@ export function forgeTileByLetter(state, letterRaw) {
   const candidates = state.hand.map((tile, index) => ({ tile, index })).filter(
     ({ tile, index }) => tile?.letter === letter && !selected.includes(index),
   );
+  const seer = hasRelic(state, 'seer_eye');
   candidates.sort((a, b) => Number(a.tile.locked) - Number(b.tile.locked) ||
-    Number(a.tile.hexed) - Number(b.tile.hexed) || Number(a.tile.rusted) - Number(b.tile.rusted) ||
+    Number(!seer && a.tile.hexed) - Number(!seer && b.tile.hexed) || Number(a.tile.rusted) - Number(b.tile.rusted) ||
     tilePoints(b.tile) - tilePoints(a.tile) || byId(a.tile, b.tile));
   return candidates.length ? forgeTileByRackIndex(state, candidates[0].index)
     : warn({ ...state, confirmZeroCast: false }, `NO "${letter}" AVAILABLE IN HAND`);
@@ -687,6 +688,7 @@ function unlockedRackProfile(state) {
   const handCounts = new Uint8Array(26);
   let handMask = 0;
   let totalHandTiles = 0;
+  const seer = hasRelic(state, 'seer_eye');
   state.hand.forEach((tile, index) => {
     if (!tile) return;
     totalHandTiles++;
@@ -698,7 +700,7 @@ function unlockedRackProfile(state) {
     byLetter.get(tile.letter).push({ tile, index });
   });
   for (const list of byLetter.values()) {
-    list.sort((a, b) => Number(a.tile.hexed) - Number(b.tile.hexed)
+    list.sort((a, b) => Number(!seer && a.tile.hexed) - Number(!seer && b.tile.hexed)
       || Number(a.tile.rusted) - Number(b.tile.rusted)
       || tilePoints(b.tile) - tilePoints(a.tile)
       || byId(a.tile, b.tile));
@@ -726,31 +728,96 @@ function commonMatchesForState(state, profile) {
   return matched;
 }
 
-function evaluateCandidateWord(word, state, profile) {
-  const used = new Map();
-  const indices = [];
-  const tiles = [];
-  for (const ch of word) {
-    const k = used.get(ch) ?? 0;
-    const pick = profile.byLetter.get(ch)[k];
-    used.set(ch, k + 1);
-    indices.push(pick.index);
-    tiles.push(pick.tile);
-  }
-  const ev = computeSpellDamage({
-    ...state, tiles, unspentCount: profile.totalHandTiles - tiles.length,
-  });
-  return { word, indices, ev };
+const tileCombatSig = ({ tile }) => `${Number(Boolean(tile.hexed))}${Number(Boolean(tile.rusted))}${Number((tile.turnsHeld ?? 0) >= 1)}:${tilePoints(tile)}`;
+
+function distinctLetterSubsets(list, need) {
+  if (list.length <= need) return [list.slice(0, need)];
+  const subsets = [];
+  const seenSig = new Set();
+  const cur = [];
+  const dfs = (start) => {
+    if (cur.length === need) {
+      const sig = cur.map(tileCombatSig).sort().join('|');
+      if (!seenSig.has(sig)) {
+        seenSig.add(sig);
+        subsets.push([...cur]);
+      }
+      return;
+    }
+    for (let i = start; i <= list.length - (need - cur.length); i++) {
+      cur.push(list[i]);
+      dfs(i + 1);
+      cur.pop();
+    }
+  };
+  dfs(0);
+  return subsets;
 }
 
-/** Count common formable words and pierce candidates on the current unlocked rack. */
+function evaluateCandidateWord(word, state, profile) {
+  const counts = new Map();
+  for (const ch of word) counts.set(ch, (counts.get(ch) ?? 0) + 1);
+
+  const perLetterChoices = [];
+  for (const [ch, need] of counts.entries()) {
+    perLetterChoices.push([ch, distinctLetterSubsets(profile.byLetter.get(ch), need)]);
+  }
+
+  let assignments = [new Map()];
+  for (const [ch, subsets] of perLetterChoices) {
+    if (subsets.length === 1) {
+      for (const map of assignments) map.set(ch, subsets[0]);
+      continue;
+    }
+    const next = [];
+    for (const map of assignments) {
+      for (const sub of subsets) {
+        const copy = new Map(map);
+        copy.set(ch, sub);
+        next.push(copy);
+        if (next.length >= 16) break;
+      }
+      if (next.length >= 16) break;
+    }
+    assignments = next;
+  }
+
+  let best = null;
+  for (const choiceMap of assignments) {
+    const used = new Map();
+    const indices = [];
+    const tiles = [];
+    for (const ch of word) {
+      const k = used.get(ch) ?? 0;
+      const pick = choiceMap.get(ch)[k];
+      used.set(ch, k + 1);
+      indices.push(pick.index);
+      tiles.push(pick.tile);
+    }
+    const ev = computeSpellDamage({
+      ...state, tiles, unspentCount: profile.totalHandTiles - tiles.length,
+    });
+    if (!best) {
+      best = { word, indices, ev };
+      continue;
+    }
+    const better = (Number(ev.isLethal) - Number(best.ev.isLethal))
+      || (Number(ev.shieldCountered) - Number(best.ev.shieldCountered))
+      || (ev.finalDamage - best.ev.finalDamage);
+    if (better > 0) best = { word, indices, ev };
+  }
+  return best;
+}
+
+/** Count common formable words and effective pierce candidates on the current unlocked rack. */
 export function getRackInsight(state) {
   if (state.phase !== 'battle' || !state.boss) return { count: 0, longest: 0, pierceCount: 0 };
   const profile = unlockedRackProfile(state);
   const rules = getBossTurnRules(state.boss, state.turn, Number(hasRelic(state, 'seer_eye')));
   const pierceMin = rules.shield > 0 && rules.pierceMinLen > 0 ? rules.pierceMinLen : 0;
+  const minEffLen = Math.max(pierceMin, rules.minDamageLength);
   const excluded = state.boss.noRepeatWords ? (state.boss.usedWords ?? []).join(',') : '';
-  const key = `${profile.lettersKey}|${pierceMin}|${excluded}`;
+  const key = `${profile.lettersKey}|${pierceMin}|${rules.minDamageLength}|${excluded}`;
   let cache = insightCache.get(state.lexicon);
   if (!cache) insightCache.set(state.lexicon, (cache = new Map()));
   if (cache.has(key)) {
@@ -764,7 +831,7 @@ export function getRackInsight(state) {
   let pierceCount = 0;
   for (const word of matches) {
     if (word.length > longest) longest = word.length;
-    if (pierceMin && word.length >= pierceMin) pierceCount++;
+    if (pierceMin && word.length >= minEffLen) pierceCount++;
   }
   const insight = { count: matches.length, longest, pierceCount };
   cache.set(key, insight);
@@ -785,24 +852,27 @@ function selectBestCommonWord(state, { preferOpening = false } = {}) {
   let best = null;
   for (const word of pool) {
     const cand = evaluateCandidateWord(word, state, profile);
-    if (!cand.ev.valid) continue;
+    if (!cand?.ev.valid) continue;
     const isIso5 = pure && word.length >= 5 && cand.ev.analysis.isIsogram;
-    const pierce = Boolean(cand.ev.shieldCountered || cand.ev.pierced);
     const dmg = cand.ev.finalDamage;
+    const dealsDamage = dmg > 0;
+    const pierce = Boolean(cand.ev.shieldCountered);
     const dist = Math.abs(word.length - 5);
     if (!best) {
-      best = { ...cand, pierce, isIso5, dmg, dist };
+      best = { ...cand, pierce, dealsDamage, isIso5, dmg, dist };
       continue;
     }
     const cmp = preferOpening
-      ? (Number(isIso5) - Number(best.isIso5)) || (dmg - best.dmg) || (best.dist - dist)
+      ? (Number(dealsDamage) - Number(best.dealsDamage)) || (Number(isIso5) - Number(best.isIso5))
+        || (dmg - best.dmg) || (best.dist - dist)
       : (Number(cand.ev.isLethal) - Number(best.ev.isLethal))
+        || (Number(dealsDamage) - Number(best.dealsDamage))
         || (needPierce ? Number(pierce) - Number(best.pierce) : 0)
         || (dmg - best.dmg)
         || (best.dist - dist)
         || (best.word.length - word.length);
     if (cmp > 0 || (cmp === 0 && word < best.word)) {
-      best = { ...cand, pierce, isIso5, dmg, dist };
+      best = { ...cand, pierce, dealsDamage, isIso5, dmg, dist };
     }
   }
   return best;
@@ -826,6 +896,7 @@ export function useSpark(state) {
   if (spark.left <= 0) return warn(state, spark.max > 0 ? 'NO SPARKS LEFT THIS FIGHT' : 'NO SPARKS AT THIS ASCENSION');
   const chosen = selectBestCommonWord(state);
   if (!chosen) return warn(state, 'NO COMMON WORD ON THIS RACK — TRY REFORGE');
+  if (chosen.ev.finalDamage <= 0) return warn(state, 'NO DAMAGING COMMON WORD THIS TURN — TRY REFORGE');
   const { word, indices, ev } = chosen;
   const relicNames = [...new Set([
     ...ev.additives.map((a) => a.name),
@@ -833,7 +904,7 @@ export function useSpark(state) {
   ])];
   const pick = {
     word, indices, length: word.length, prefix: word.slice(0, word.length <= 3 ? 1 : 2),
-    damage: ev.finalDamage, pierce: Boolean(ev.shieldCountered || ev.pierced), lethal: Boolean(ev.isLethal), relicNames,
+    damage: ev.finalDamage, pierce: Boolean(ev.shieldCountered), lethal: Boolean(ev.isLethal), relicNames,
   };
   return {
     ...state,

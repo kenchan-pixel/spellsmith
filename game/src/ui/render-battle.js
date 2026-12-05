@@ -190,12 +190,21 @@ function renderRack(state, ev, fresh, pred) {
   const needP = ev.turnRules.shield > 0 && ev.turnRules.pierceMinLen > 0;
   const sp = getSparkState(state);
   const pick = sp.pick;
+  const sparkKey = sp.stage > 0 && pick ? `${mem.enc}|${state.turn}|${sp.stage}|${pick.word}` : '';
+  if (sparkKey !== mem.sparkKey) {
+    mem.sparkKey = sparkKey;
+    if (sp.stage === 1 && pick) {
+      mem.say = `Spark clue: starts with ${pick.prefix}, ${pick.length} letters, ${pick.damage} damage${pick.pierce ? ', pierces shield' : ''}. Press Enter or click to load.`;
+    } else if (sp.stage >= 2 && pick && !mem.say) {
+      mem.say = `Spark revealed: ${pick.word}, ${pick.damage} damage.`;
+    }
+  }
   const sparkBtn = sp.max > 0 && !state.reforgeMode
     ? sp.stage === 1 && pick
-      ? `<button type="button" class="btn spark clue" data-action="spark-load" title="Click or press / to load onto the anvil">${pxIcon('spark', 16)} [/] ${esc(pick.prefix)}${'·'.repeat(Math.max(1, pick.length - pick.prefix.length))} (${pick.length}L · ${pick.damage} DMG${pick.pierce ? ' ⚡' : ''}) ▸ LOAD</button>`
+      ? `<button type="button" id="spark-btn" class="btn spark clue" data-action="spark-load" title="Click or press / to load onto the anvil">${pxIcon('spark', 16)} [/] ${esc(pick.prefix)}…${pick.length}L · ${pick.damage}${pick.pierce ? '⚡' : ''} ▸ LOAD</button>`
       : sp.stage >= 2 && pick
-        ? `<button type="button" class="btn spark rev" data-action="spark-load" title="Reload ${esc(pick.word)} onto the anvil">${pxIcon('spark', 16)} ${esc(pick.word)} (${pick.damage} DMG)</button>`
-        : `<button type="button" class="btn spark" data-action="spark" title="Reveal a high-scoring common word clue from this rack" ${sp.left <= 0 ? 'disabled' : ''}>${pxIcon('spark', 16)} [/] SPARK ${sp.left}/${sp.max}</button>`
+        ? `<button type="button" id="spark-btn" class="btn spark rev" data-action="spark-load" title="Reload ${esc(pick.word)} (${pick.damage} DMG) onto the anvil">${pxIcon('spark', 16)} [/] ${esc(pick.word)} · ${pick.damage}</button>`
+        : `<button type="button" id="spark-btn" class="btn spark" data-action="spark" title="Reveal a high-scoring common word clue from this rack" ${sp.left <= 0 ? 'disabled' : ''}>${pxIcon('spark', 16)} [/] SPARK ${sp.left}/${sp.max}</button>`
     : '';
   const insTxt = `<b>${ins.count}</b> COMMON · MAX <b>${ins.longest}L</b>${needP ? ` · <b>${ins.pierceCount}</b> PIERCE` : ''}`;
   const held = state.reforgeMode ? `REFORGE · SWAPPING ${picked.length}` : ev.valid && ev.isLethal ? 'LETHAL — NO NEXT TURN' : lastTurn ? 'FINAL TURN — NO CARRY-OVER' : `HELD NEXT TURN: ${kept.length ? kept.join(' · ') : 'NONE (FULL REDRAW)'}`;
@@ -207,7 +216,7 @@ function renderRack(state, ev, fresh, pred) {
       ${state.reforgeMode ? '<button type="button" class="btn" data-action="cancel-reforge">[ESC] CANCEL REFORGE</button>' : '<button type="button" class="btn" data-action="clear">[ESC] CLEAR</button>'}
       <button type="button" class="btn reforge ${state.reforgeMode ? 'on' : ''}" data-action="toggle-reforge" title="Free action: swap 1–${state.reforgeSwapLimit} rack tiles (no turn spent)" ${state.reforgesLeft <= 0 && !state.reforgeMode ? 'disabled' : ''}>[TAB] REFORGE · FREE ${state.reforgesLeft}/${state.reforgesMax}</button>
       ${sparkBtn}
-      ${state.reforgeMode ? '' : `<button type="button" class="btn scrap" data-action="scrap-turn" title="${esc(sc.allowed ? sc.desc : sc.reason)}" aria-label="Scrap turn: costs ${sc.turnCost} turn, deals 0 damage. ${esc(sc.allowed ? sc.desc : sc.reason)}" ${sc.allowed ? '' : 'disabled'}>[0] SCRAP · −${sc.turnCost} TURN · 0 DMG</button>`}
+      ${state.reforgeMode ? '' : `<button type="button" class="btn scrap" data-action="scrap-turn" title="${esc(sc.allowed ? sc.desc : sc.reason)}" aria-label="Scrap turn: costs ${sc.turnCost} turn, deals 0 damage. ${esc(sc.allowed ? sc.desc : sc.reason)}" ${sc.allowed ? '' : 'disabled'}>[0] SCRAP · −${sc.turnCost}T · 0 DMG</button>`}
       <button type="button" class="btn cta ${canCast && ev.isLethal ? 'lethal' : !canCast && !state.reforgeMode ? 'off' : ''}" data-action="${state.reforgeMode ? 'confirm-reforge' : 'cast-word'}" ${state.reforgeMode && !picked.length ? 'disabled' : ''}>${esc(cta)}</button>
     </div>
   </section>`;
@@ -216,7 +225,8 @@ function renderRack(state, ev, fresh, pred) {
 /** First tutorial fight, before the first cast: one suggested everyday common word from the rack. */
 function openingHint(state) {
   if (state.actIndex !== 0 || state.boss.isElite || state.stats.totalWordsCast > 0 || state.turn !== 1) return '';
-  const key = `${mem.enc}|${state.seed}|${state.relics.map((r) => r.id).join(',')}`;
+  const rackSig = state.hand.map((t) => (t ? `${t.letter}${t.locked ? 'L' : t.rusted ? 'R' : t.hexed ? 'H' : ''}` : '_')).join('');
+  const key = `${mem.enc}|${state.seed}|${state.relics.map((r) => r.id).join(',')}|${rackSig}`;
   if (mem.hint?.key !== key) mem.hint = { key, word: getCommonOpeningHint(state) };
   const w = mem.hint.word;
   const pure = w && w.length >= 5 && new Set(w).size === w.length && state.relics.some((r) => r.id === 'pure_forge');

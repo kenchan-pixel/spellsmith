@@ -32,7 +32,8 @@ Then open `http://127.0.0.1:4173/` (or jump straight to a deterministic run seed
 - **Spell damage** — Add tile points and additive relic bonuses, apply the effective multiplier and Warden passives, then subtract Shield. Forge at the telegraphed Pierce length to ignore Shield.
 - **Threats & Reforge** — RUST drops a tile to 1 point. LOCK blocks the indicated vowels or consonants. HEX suppresses multiplier relics. MIRROR halves the damage of consecutive spells of equal length. DAMPEN caps the multiplier at ×2. EPILOGUE forbids repeat words and halves short words until FINALE. Reforge swaps tiles without spending a turn.
 - **Crossroads & Embers** — Win Embers by defeating enemies quickly and overkilling. Challenge an Elite for a Rare+ draft, trade at a Peddler, take a Hearth boon, or visit a Shrine. Elite defeat ends the run. Elite turns are excluded from grading. A shop replacement requires enough Embers for the listed price and settles on confirmation. Trade-in pays half the outgoing relic's base rarity price, before Ascension markup.
-- **Ascension & grade** — A0–A5 are available from the start. The Last Word has 284 HP at A0 and 363 HP at A5. The Warden budget is 28 turns and falls to 25 at A5. Victory grades are S at 17 turns or fewer (16 at A5), A through 21, B through 25, and C from 26 through 28 on A0–A4. Defeat scores F. Seed records stay in this browser.
+- **Story, Ascension & grade** — **STORY** (`-1`) and **A0–A5** are available from the start. STORY softens Warden/Elite HP (0.9× in Acts I–II & Elites, 0.8× in Acts III–V), grants +1 turn per Warden (33-turn budget, `S ≤ 21 / A ≤ 25 / B ≤ 29 / C ≤ 33`), caps Pierce at 5 letters, gives 3 base Reforges, and provides 3 **Forge Spark** hints per fight (`1` per fight on `A0–A2`, `0` on `A3–A5`). On A0–A5, The Last Word has 284 HP at A0 and 363 HP at A5, with a 28-turn Warden budget (25 at A5) and victory grades `S ≤ 17` (`16` at A5), `A ≤ 21`, `B ≤ 25`, `C ≤ 28`. Defeat scores `F`. Seed records stay in this browser per difficulty.
+- **Rack Insight & Forge Spark** — The Forge Hand bar live-counts formable everyday words (`COMMON`, `MAX L`, and valid `PIERCE` candidates). Press `/` (or click `SPARK`) once to spend a charge and reveal a prefix/length/damage clue (`Stage 1`), and press `/` again (or click the clue button) to load that word onto the Spell Anvil (`Stage 2`, ready to inspect or cast).
 
 ### Controls
 
@@ -44,7 +45,8 @@ Then open `http://127.0.0.1:4173/` (or jump straight to a deterministic run seed
 | `Tab` (nothing focused) / Right-click tile | Toggle Reforge mode & mark tiles to swap — Reforge is free. Once a tile or button has focus, `Tab` / `Shift+Tab` move focus normally |
 | `Enter` | Cast Spell (or confirm Reforge). A 0-DMG cast needs a second `Enter`; holding the key does not confirm. On a focused tile or button, `Enter` / `Space` activates that control instead |
 | `0` | Scrap turn: −1 turn, 0 DMG. Hover or focus the button to see which tiles are discarded |
-| `← → ↑ ↓` | Move focus between cards on route / shop / Hearth / Shrine screens; `← →` switch Codex tabs |
+| `/` | Forge Spark: first press reveals a common-word clue; second press (or click) loads it onto the anvil |
+| `← → ↑ ↓` | Select difficulty (`STORY`, `A0–A5`, also `-` / `0–5`) on Title; move between cards or Codex tabs |
 | `R` / `L` or `Esc` | Peddler: reroll / leave |
 | `?` | Toggle Codex (rules, all 30 relics, Wardens at your Ascension, records, replay tutorial) |
 
@@ -58,7 +60,7 @@ Deterministic packager writing `game/`, `screenshots/`, and canonical `dossier.j
 
 For a headless balance check, run `node scripts/verify-balance.mjs`.
 
-Word list credit — ENABLE (public domain), [Wordnik wordlist](https://github.com/wordnik/wordlist) (MIT), and [SCOWL / ESDB](https://wordlist.aspell.net) size 80 (Kevin Atkinson; notices in [LICENSE](LICENSE)).
+Word list credit — ENABLE (public domain), [Wordnik wordlist](https://github.com/wordnik/wordlist) (MIT), and [SCOWL / ESDB](https://wordlist.aspell.net) size 80 (Kevin Atkinson; complete third-party notices in [LICENSE](LICENSE) and [game/data/WORDLIST-NOTICES.txt](game/data/WORDLIST-NOTICES.txt)).
 
 ---
 
